@@ -1,0 +1,8 @@
+# Python deps for tools/video (installed into <repo>/.venv by setup_env.sh)
+faster-whisper>=1.1   # transcribe.py (audio is decoded with ffmpeg, not PyAV)
+numpy>=1.26           # _audio.py envelopes, check_cuts.py, make_takes.py
+opencv-python>=4.9,<5  # contact_sheet.py, _frames.py, index_footage.py (5.x dropped CascadeClassifier)
+pillow>=10          # _frames.py labels (Greek text on contact/cut sheets)
+pyobjc-framework-Vision>=10; sys_platform == 'darwin'  # _ocr.py text boxes (Apple Vision) for check_export.py
+pyobjc-framework-Quartz>=10; sys_platform == 'darwin'  # _ocr.py image loading
+playwright>=1.45   # capture_app.py (logged-in screenshots / screen recordings of web apps)

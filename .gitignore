@@ -1,0 +1,32 @@
+node_modules/
+out/
+.remotion/
+.claude/
+.venv/
+.DS_Store
+.env
+__pycache__/
+
+# Your footage and per-client work — large and private. Back it up separately.
+public/*/clips/
+public/*/music/
+# Client folders stay out of this repo by default; remove these two lines in a private fork
+# to track them (the example client is tracked).
+/src/*/
+!/src/kit/
+!/src/example/
+/public/*/
+!/public/library/
+
+# Shared CC0 music: audio is re-fetched with tools/video/cc0_music.py library (index is tracked)
+public/library/music/*.mp3
+# Sound packs you install locally (see src/kit/sounds.js); the CC0 gen-*/kenney-* set is tracked
+public/library/sounds/*
+!public/library/sounds/gen-*
+!public/library/sounds/kenney-*
+# capture_app.py login sessions (live cookies)
+.auth/
+# Third-party agent skills — install from upstream (see .agents/skills/README.md)
+.agents/skills/*/
+!.agents/skills/video/
+!.agents/skills/remotion-smooth-playback/

@@ -1,0 +1,138 @@
+// Text animation primitives. "{word}" in a string = accent color.
+import { useCurrentFrame, useVideoConfig } from "remotion";
+import { lerp, sp, SPRINGS } from "./motion";
+
+export function AccentText({ text, accent = "#FFD000", color = "#fff" }) {
+  return text.split(/(\{[^}]+\})/g).map((part, i) => {
+    const acc = part.startsWith("{");
+    return (
+      <span key={i} style={{ color: acc ? accent : color }}>
+        {acc ? part.slice(1, -1) : part}
+      </span>
+    );
+  });
+}
+
+// Spring entrance: fade + scale (pop) or slide (slide: px from below).
+export function PopIn({ at = 0, from = 0.6, slide = 0, config = SPRINGS.pop, style, children }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  if (frame < at) return null;
+  const p = sp(frame, fps, at, config);
+  return (
+    <div style={{ opacity: Math.min(1, p * 1.5), transform: `translateY(${(1 - p) * slide}px) scale(${lerp(p, 0, 1, from, 1)})`, ...style }}>
+      {children}
+    </div>
+  );
+}
+
+// Types `text` out from frame `at` at `cps` characters per second.
+export function Typewriter({ text, at = 0, cps = 28, caret = true, style }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const n = Math.max(0, Math.floor(((frame - at) / fps) * cps));
+  const shown = text.slice(0, n);
+  const blink = caret && Math.floor(frame / (fps / 2)) % 2 === 0;
+  return (
+    <span style={style}>
+      {shown}
+      {caret && n < text.length + cps && <span style={{ opacity: blink ? 1 : 0 }}>|</span>}
+    </span>
+  );
+}
+
+// Animated number from `from` to `to` over [at, at + durF].
+export function CountUp({ from = 0, to, at = 0, durF = 30, format = (v) => Math.round(v).toLocaleString("el-GR") }) {
+  const frame = useCurrentFrame();
+  return <>{format(lerp(frame, at, at + durF, from, to))}</>;
+}
+
+// Blur-slide (shotcraft typography/blur-slide): words float up out of focus — y, blur and
+// opacity share ONE eased progress per word, words start `gap` frames apart. `out` = frame
+// the line leaves the same way (reversed, upwards, all words together). Parts in *stars*
+// get `accentStyle` (e.g. an italic serif), so one line can mix fonts like a site headline.
+//   <BlurWords at={10} out={90} text="Το νέο μας *site*" style={{ fontSize: 120 }} accentStyle={{ fontFamily: SERIF, fontStyle: "italic" }} />
+const EASE_OUT_QUINT = (t) => 1 - Math.pow(1 - t, 5);
+export function BlurWords({ text, at = 0, out, gap = 4, durF = 22, dy = 0.38, blur = 18, outF = 14, style, accentStyle, align = "center" }) {
+  const frame = useCurrentFrame();
+  const words = [];
+  text.split(/(\*[^*]+\*)/g).forEach((part) => {
+    const acc = part.startsWith("*");
+    (acc ? part.slice(1, -1) : part).split(/\s+/).filter(Boolean).forEach((w) => words.push({ w, acc }));
+  });
+  const leave = out == null ? 0 : EASE_OUT_QUINT(Math.min(1, Math.max(0, (frame - out) / outF)));
+  if (leave >= 1) return null;
+  return (
+    <div style={{ display: "flex", flexWrap: "wrap", justifyContent: align === "center" ? "center" : "flex-start", alignItems: "baseline", columnGap: "0.26em", ...style }}>
+      {words.map(({ w, acc }, i) => {
+        const p = EASE_OUT_QUINT(Math.min(1, Math.max(0, (frame - at - i * gap) / durF))) * (1 - leave);
+        const y = frame >= (out ?? Infinity) ? -leave * dy * 0.6 : (1 - p) * dy;
+        return (
+          <span key={i} style={{ display: "inline-block", opacity: p, transform: `translateY(${y}em)`,
+            filter: p > 0.999 ? undefined : `blur(${(1 - p) * blur}px)`, ...(acc ? accentStyle : null) }}>{w}</span>
+        );
+      })}
+    </div>
+  );
+}
+
+// Letter-by-letter (After Effects text animators). One eased progress per character,
+// characters start `stagger` frames apart in `order` ("start" | "center" | "end" | "random").
+// Modes: rise (up out of a line mask, slight tilt) · scatter (fly in from random offsets,
+// spin + blur) · flip (rotateX 3D flip) · pop (scale 0 → overshoot) · decode (random glyphs
+// settle into the letter) · type (appear with a block caret). `f` = scene frame (optional).
+// "*part*" gets `accentStyle`; "\n" breaks lines; words never break inside.
+//   <SplitText f={f} at={4} mode="rise" text={"Ιστοσελίδες &\n*landing pages*"} style={{ fontSize: 64 }} accentStyle={SERIF} />
+const GLYPHS = "ΑΒΓΔΕΖΗΘΙΚΛΜΝΞΟΠΡΣΤΥΦΧΨΩABCDEFGHKMNPRSTUVWXYZ0123456789#%&*+<>/";
+const EASE_BACK = (t) => { const c = 1.7; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+const hash = (i, k) => { const x = Math.sin(i * 127.1 + k * 311.7) * 43758.5453; return x - Math.floor(x); };
+export function SplitText({ f: fIn, text, at = 0, mode = "rise", stagger = 2, durF = 14, order = "start", out, outF = 10, style, charStyle, accentStyle, align = "center", lineHeight = 1.05, amount = 1 }) {
+  const cur = useCurrentFrame();
+  const f = fIn ?? cur;
+  const lines = String(text).split("\n").map((line) => {
+    const words = [];
+    line.split(/(\*[^*]+\*)/g).forEach((part) => {
+      const acc = part.startsWith("*");
+      (acc ? part.slice(1, -1) : part).split(/(\s+)/).filter((w) => w.length).forEach((w) => words.push({ w, acc, space: /^\s+$/.test(w) }));
+    });
+    return words;
+  });
+  const n = lines.flat().reduce((a, w) => a + (w.space ? 0 : w.w.length), 0);
+  const rank = (i) => order === "center" ? Math.abs(i - (n - 1) / 2) : order === "end" ? n - 1 - i : order === "random" ? Math.floor(hash(i, 9) * n) : i;
+  const leave = out == null ? 0 : Math.min(1, Math.max(0, (f - out) / outF));
+  if (leave >= 1) return null;
+  let ci = 0;
+  const char = (ch, acc) => {
+    const i = ci++;
+    const t = Math.min(1, Math.max(0, (f - at - rank(i) * stagger) / durF));
+    const e = 1 - Math.pow(1 - t, 4);
+    const base = { display: "inline-block", whiteSpace: "pre", ...charStyle, ...(acc ? accentStyle : null) };
+    let st, shown = ch;
+    if (mode === "rise") st = { transform: `translateY(${(1 - EASE_BACK(t)) * 105 * amount}%) rotate(${(1 - e) * 8 * amount}deg)`, opacity: t > 0 ? 1 : 0 };
+    else if (mode === "scatter") {
+      const dx = (hash(i, 1) - 0.5) * 900 * amount, dy = (hash(i, 2) - 0.5) * 700 * amount, r = (hash(i, 3) - 0.5) * 220 * amount;
+      st = { transform: `translate(${(1 - e) * dx}px, ${(1 - e) * dy}px) rotate(${(1 - e) * r}deg) scale(${1 + (1 - e) * 1.4 * amount})`, opacity: e, filter: e > 0.995 ? undefined : `blur(${(1 - e) * 16}px)` };
+    } else if (mode === "flip") st = { transform: `perspective(800px) rotateX(${(1 - EASE_BACK(t)) * -95}deg)`, transformOrigin: "50% 100%", opacity: Math.min(1, t * 3) };
+    else if (mode === "pop") st = { transform: `scale(${EASE_BACK(t)})`, opacity: t > 0 ? 1 : 0, filter: e > 0.995 ? undefined : `blur(${(1 - e) * 8}px)` };
+    else if (mode === "decode") {
+      st = { opacity: t > 0 ? 1 : 0 };
+      if (t > 0 && t < 1 && ch.trim()) shown = GLYPHS[Math.floor(hash(i, Math.floor(f / 2)) * GLYPHS.length)];
+    } else if (mode === "type") st = { opacity: t > 0 ? 1 : 0 };
+    if (leave > 0) st = { ...st, opacity: (st.opacity ?? 1) * (1 - leave), transform: `${st.transform ?? ""} translateY(${-leave * 40}%)`, filter: `blur(${leave * 10}px)` };
+    const clip = mode === "rise" ? { overflow: "hidden", display: "inline-block", verticalAlign: "bottom", paddingBottom: "0.08em", marginBottom: "-0.08em" } : null;
+    return clip ? <span key={i} style={clip}><span style={{ ...base, ...st }}>{shown}</span></span> : <span key={i} style={{ ...base, ...st }}>{shown}</span>;
+  };
+  return (
+    <div style={{ textAlign: align, lineHeight, ...style }}>
+      {lines.map((words, li) => (
+        <div key={li}>
+          {words.map((w, wi) => w.space ? <span key={wi} style={{ whiteSpace: "pre" }}>{" "}</span>
+            : <span key={wi} style={{ display: "inline-block", whiteSpace: "nowrap" }}>{Array.from(w.w).map((ch) => char(ch, w.acc))}</span>)}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** Red/cyan channel split as a text-shadow (chromatic aberration on a hit); amt in px. */
+export const rgbSplit = (amt) => (amt > 0.3 ? `${amt}px 0 rgba(255,70,70,0.75), ${-amt}px 0 rgba(60,220,255,0.75)` : "none");

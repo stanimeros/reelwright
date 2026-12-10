@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""
+prep_media.py — prepare phone/camera footage for a hand-built reel so Studio
+preview plays smoothly (see the remotion-smooth-playback skill).
+
+  tools/video/prep_media.py [--keep-names] [--start N] [--fps source|N] [--force] <src_dir> <media_dir>
+  tools/video/prep_media.py --normalize <media_dir> [--fps …]   # re-encode files already there
+
+Every video/photo in <src_dir> is written to <media_dir>:
+  - names: NN_<original>.<ext>, NN = recording order (quicktime creationdate,
+    else file birth time); --start N continues the numbering of an earlier
+    batch. --keep-names keeps the original basename instead (e.g. takes
+    already renamed "<CODE>_IMG_1234.MOV" by apply_takes.py → <CODE>_IMG_1234.mov)
+  - iPhone HDR (HLG / Dolby Vision) → tone-mapped to SDR via avconvert
+    Preset1920x1080 (PresetHighestQuality would keep DV clips HDR)
+  - every video → H.264 1080 wide, keyframe every 0.5 s (GOP = fps / 2),
+    +faststart, AAC 48 kHz. Short GOP + moov up front = cheap seeks at cuts.
+  - frame rate: --fps source (default, user's rule: keep the original's fps) =
+    the source's rate snapped to a whole number (59.94 → 60, 29.97 → 30), so
+    a 60 fps iPhone clip stays 60 fps; --fps 30 forces 30. The composition must
+    use the same rate: make_takes.py writes it into takes.js as FPS.
+  - HEIC/JPG → JPEG, longest side 2560; PNG copied.
+Idempotent: outputs that already exist are skipped unless --force. The
+source files are never modified.
+"""
+import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from datetime import datetime
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import _venv  # noqa: E402,F401
+
+VIDEO = {".mov", ".mp4"}
+PHOTO = {".heic", ".jpg", ".jpeg"}
+PNG = {".png"}
+
+
+def source_fps(path):
+    """The video stream's average rate snapped to a whole number (59.94 → 60); 30 if unknown."""
+    num, _, den = probe(path, "stream=avg_frame_rate", "v:0").partition("/")
+    try:
+        r = float(num) / float(den or 1)
+    except (ValueError, ZeroDivisionError):
+        return 30
+    return round(r) if r > 0 else 30
+
+
+def normalize(src, dest, fps=30):
+    tmp = dest.with_name(dest.stem + ".tmp.mov")
+    gop = str(max(1, round(fps / 2)))
+    r = subprocess.run([
+        "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src),
+        "-vf", f"scale=1080:-2:flags=lanczos,fps={fps},format=yuv420p",
+        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-g", gop, "-keyint_min", gop, "-sc_threshold", "0",
+        "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+        "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(tmp)])
+    if r.returncode != 0:
+        tmp.unlink(missing_ok=True)
+        sys.exit(f"Error: ffmpeg failed on {src}")
+    os.replace(tmp, dest)
+
+
+def probe(path, entries, stream=None):
+    cmd = ["ffprobe", "-v", "error"] + (["-select_streams", stream] if stream else []) + ["-show_entries", entries, "-of", "csv=p=0", str(path)]
+    return subprocess.run(cmd, capture_output=True, text=True).stdout.strip()
+
+
+def recorded_at(path):
+    t = probe(path, "format_tags=com.apple.quicktime.creationdate")
+    if t:
+        try:
+            return datetime.fromisoformat(t.replace("Z", "+00:00")).timestamp()
+        except ValueError:
+            pass
+    st = path.stat()
+    return getattr(st, "st_birthtime", st.st_mtime)
+
+
+def clean_base(base):
+    base = base.replace("_singular_display_fullPicture", "").replace("_singular_display", "").replace(" ", "_")
+    if base.count("-") >= 4:  # "<name>-<uuid-ish>-…" export suffixes
+        base = base.split("-", 1)[0]
+    return base
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--normalize", metavar="MEDIA_DIR", type=Path, help="re-encode the *.mov already in MEDIA_DIR in place")
+    p.add_argument("--keep-names", action="store_true")
+    p.add_argument("--start", type=int, default=1)
+    p.add_argument("--force", action="store_true")
+    p.add_argument("--fps", default="source", help="output frame rate: source (default: the original's, snapped to a whole number) or a number, e.g. 30")
+    p.add_argument("src_dir", nargs="?", type=Path)
+    p.add_argument("media_dir", nargs="?", type=Path)
+    a = p.parse_args()
+    if a.fps != "source" and not a.fps.isdigit():
+        p.error("--fps: 'source' or a whole number")
+    rate = (lambda f: source_fps(f)) if a.fps == "source" else (lambda f: int(a.fps))
+
+    if a.normalize:
+        for f in sorted(a.normalize.glob("*.mov")):
+            fps = rate(f)
+            print(f"normalize {f.name} ({fps} fps)")
+            normalize(f, f, fps)
+        return
+    if not (a.src_dir and a.media_dir):
+        p.error("give <src_dir> <media_dir>")
+    src_dir, out = a.src_dir, a.media_dir
+    if not src_dir.is_dir():
+        sys.exit(f"Error: {src_dir} is not a directory")
+    out.mkdir(parents=True, exist_ok=True)
+    # same folder (+ --keep-names, case-insensitive APFS) would re-encode the raw takes over themselves
+    if src_dir.resolve() == out.resolve():
+        sys.exit("Error: <media_dir> must differ from <src_dir>")
+
+    files = [f for f in src_dir.iterdir() if f.is_file() and not f.name.startswith(".")
+             and f.suffix.lower() in VIDEO | PHOTO | PNG]
+    if not files:
+        sys.exit(f"Error: no media in {src_dir}")
+    files = sorted(files, key=lambda f: (recorded_at(f), f.name))
+
+    done = skipped = 0
+    with tempfile.TemporaryDirectory() as tmp:
+        for i, f in enumerate(files, start=a.start):
+            name = f.stem if a.keep_names else f"{i:02d}_{clean_base(f.stem)}"
+            ext = f.suffix.lower()
+            dest = out / (name + (".jpg" if ext in PHOTO else ".png" if ext in PNG else ".mov"))
+            if dest.exists() and not a.force:
+                skipped += 1
+                continue
+            if ext in PHOTO:
+                r = subprocess.run(["sips", "-s", "format", "jpeg", "-Z", "2560", str(f), "--out", str(dest)], capture_output=True)
+                if r.returncode != 0:
+                    sys.exit(f"Error: sips failed on {f}")
+            elif ext in PNG:
+                shutil.copyfile(f, dest)
+            else:
+                src = f
+                fps = rate(f)  # from the original: avconvert's output rate is not guaranteed
+                trc = probe(f, "stream=color_transfer", "v:0")
+                if "arib-std-b67" in trc or "smpte2084" in trc:
+                    sdr = Path(tmp) / "sdr.mov"
+                    r = subprocess.run(["avconvert", "-s", str(f), "-p", "Preset1920x1080", "-o", str(sdr), "--replace"],
+                                       stdin=subprocess.DEVNULL, capture_output=True)
+                    if r.returncode != 0:
+                        sys.exit(f"Error: avconvert failed on {f}")
+                    src = sdr
+                normalize(src, dest, fps)
+            done += 1
+            print(f"{dest.name} ← {f.name}" + ("" if ext in PHOTO | PNG else f"  ({fps} fps)"))
+    print(f"✓ {done} prepared, {skipped} already there → {out}")
+
+
+if __name__ == "__main__":
+    main()

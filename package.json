@@ -1,0 +1,28 @@
+{
+  "name": "reelwright",
+  "version": "1.0.0",
+  "description": "Agent-driven short-form reels: raw footage in, Remotion reel out",
+  "scripts": {
+    "start": "remotion studio src/index.jsx",
+    "render:reel": "tools/video/render.py --comp"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "MIT",
+  "type": "module",
+  "dependencies": {
+    "@remotion/bundler": "4.0.536",
+    "@remotion/cli": "4.0.536",
+    "@remotion/google-fonts": "4.0.536",
+    "@remotion/light-leaks": "4.0.536",
+    "@remotion/media": "4.0.536",
+    "@remotion/paths": "4.0.536",
+    "@remotion/shapes": "4.0.536",
+    "@remotion/transitions": "4.0.536",
+    "lucide-react": "^1.59.0",
+    "mediabunny": "1.61.3",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "remotion": "4.0.536"
+  }
+}

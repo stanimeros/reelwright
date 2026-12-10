@@ -1,0 +1,300 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Publisher</title>
+<style>
+  :root {
+    --bg: #0b0b0b; --panel: #151412; --panel2: #1c1a17; --line: rgba(255,235,200,.12);
+    --text: #f4f1ea; --dim: #b5afa4; --accent: #ffd000; --red: #ff5a4a; --ok: #93c281;
+    --radius: 14px; font-family: -apple-system, "SF Pro Text", "Google Sans", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-size: 14px; }
+  header { display: flex; align-items: center; gap: 14px; padding: 14px 22px; border-bottom: 1px solid var(--line); }
+  header h1 { margin: 0; font-size: 18px; letter-spacing: .2px; }
+  header h1 b { color: var(--accent); }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px; background: var(--panel2); border: 1px solid var(--line); color: var(--dim); font-size: 13px; }
+  .chip img { width: 20px; height: 20px; border-radius: 50%; }
+  .chip.on { color: var(--text); }
+  .chip .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--red); }
+  .chip.on .dot { background: var(--ok); }
+  .spacer { flex: 1; }
+  main { display: grid; grid-template-columns: 290px minmax(320px, 1fr) 420px; gap: 18px; padding: 18px 22px; height: calc(100vh - 60px); }
+  .col { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); overflow: auto; }
+  .list { padding: 8px; }
+  .reel { padding: 10px 12px; border-radius: 10px; cursor: pointer; border: 1px solid transparent; }
+  .reel:hover { background: var(--panel2); }
+  .reel.sel { background: var(--panel2); border-color: var(--accent); }
+  .reel .n { font-weight: 600; }
+  .reel .m { color: var(--dim); font-size: 12px; margin-top: 4px; display: flex; gap: 6px; flex-wrap: wrap; }
+  .tag { padding: 1px 7px; border-radius: 999px; font-size: 11px; border: 1px solid var(--line); }
+  .tag.ig { color: #e58a63; border-color: #e58a6355; } .tag.tt { color: #6fb8c6; border-color: #6fb8c655; }
+  .stage { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 16px; }
+  video { height: min(76vh, 760px); aspect-ratio: 9 / 16; background: #000; border-radius: 12px; }
+  .file { color: var(--dim); font-size: 12px; }
+  .side { padding: 18px; display: flex; flex-direction: column; gap: 16px; }
+  .tabs { display: grid; grid-template-columns: 1fr 1fr; background: var(--panel2); border-radius: 10px; padding: 4px; }
+  .tabs button { border: 0; background: transparent; color: var(--dim); padding: 9px; border-radius: 8px; font-weight: 600; cursor: pointer; font-size: 14px; }
+  .tabs button.on { background: var(--accent); color: #000; }
+  label.h { display: block; color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .6px; margin-bottom: 6px; }
+  select, textarea, input[type=text] { width: 100%; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 10px; padding: 10px; font: inherit; }
+  textarea { min-height: 150px; resize: vertical; line-height: 1.45; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  .btn { border: 1px solid var(--line); background: var(--panel2); color: var(--text); padding: 9px 14px; border-radius: 10px; cursor: pointer; font: inherit; font-weight: 600; }
+  .btn:hover { border-color: var(--accent); }
+  .btn.primary { background: var(--accent); color: #000; border-color: var(--accent); width: 100%; padding: 13px; font-size: 15px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+  .opt { display: flex; align-items: center; justify-content: space-between; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  .opt:last-child { border-bottom: 0; }
+  .opt small { display: block; color: var(--dim); }
+  .opt.dis { opacity: .45; }
+  .radio { display: grid; gap: 6px; }
+  .radio label { display: flex; gap: 10px; align-items: flex-start; padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+  .radio label:has(input:checked) { border-color: var(--accent); }
+  .radio small { display: block; color: var(--dim); }
+  .account { display: flex; align-items: center; gap: 10px; padding: 10px; border-radius: 10px; background: var(--panel2); }
+  .account img { width: 36px; height: 36px; border-radius: 50%; }
+  .account small { color: var(--dim); display: block; }
+  .consent { color: var(--dim); font-size: 12px; line-height: 1.5; }
+  .consent a { color: var(--text); }
+  .count { color: var(--dim); font-size: 12px; text-align: right; }
+  pre.log { white-space: pre-wrap; background: #0e0d0c; border: 1px solid var(--line); border-radius: 10px; padding: 10px; font-size: 12px; max-height: 180px; overflow: auto; margin: 0; }
+  .res { padding: 10px 12px; border-radius: 10px; font-weight: 600; }
+  .res.ok { background: rgba(147,194,129,.12); color: var(--ok); } .res.err { background: rgba(255,90,74,.12); color: #ff8a7e; }
+  .res a { color: inherit; }
+  .hidden { display: none !important; }
+  .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--panel2); border: 1px solid var(--accent); padding: 10px 16px; border-radius: 10px; }
+  .sw { position: relative; width: 40px; height: 22px; flex: none; }
+  .sw input { opacity: 0; width: 0; height: 0; }
+  .sw span { position: absolute; inset: 0; background: #3a3631; border-radius: 999px; transition: .15s; cursor: pointer; }
+  .sw span::after { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #fff; border-radius: 50%; transition: .15s; }
+  .sw input:checked + span { background: var(--accent); }
+  .sw input:checked + span::after { left: 21px; background: #000; }
+  .sw input:disabled + span { cursor: not-allowed; }
+  .spin { display: inline-block; width: 14px; height: 14px; border: 2px solid currentColor; border-right-color: transparent; border-radius: 50%; animation: r .7s linear infinite; vertical-align: -2px; }
+  @keyframes r { to { transform: rotate(360deg); } }
+</style>
+</head>
+<body>
+<header>
+  <h1><b>●</b> Publisher</h1>
+  <span class="chip" id="igChip"><span class="dot"></span>Instagram</span>
+  <span class="chip" id="ttChip"><span class="dot"></span>TikTok</span>
+  <div class="spacer"></div>
+  <button class="btn" id="ttConnect">Connect TikTok</button>
+</header>
+<main>
+  <section class="col"><div class="list" id="list"></div></section>
+
+  <section class="col stage">
+    <video id="player" controls playsinline></video>
+    <div class="file" id="file"></div>
+  </section>
+
+  <section class="col side">
+    <div class="tabs"><button id="tabIg" class="on">Instagram</button><button id="tabTt">TikTok</button></div>
+
+    <div>
+      <label class="h">Account</label>
+      <div id="igAccount"><select id="igSel"></select></div>
+      <div id="ttAccount" class="account hidden"><img id="ttAvatar" alt=""><div><b id="ttNick"></b><small id="ttUser"></small></div></div>
+    </div>
+
+    <div>
+      <label class="h">Caption</label>
+      <textarea id="caption" placeholder="Write a caption, or generate one"></textarea>
+      <div class="row" style="margin-top:8px">
+        <input type="text" id="note" placeholder="Direction for the agent (optional)">
+        <button class="btn" id="gen" title="Runs claude -p on the reel's subtitles">✨ Generate</button>
+        <button class="btn" id="save">Save</button>
+      </div>
+      <div class="count" id="count"></div>
+    </div>
+
+    <div id="igOpts">
+      <label class="h">Post type</label>
+      <div class="radio">
+        <label><input type="radio" name="igType" value="manual" checked><div><b>Trial reel</b><small>Shown to non-followers first; you share it with followers from the app</small></div></label>
+        <label><input type="radio" name="igType" value="auto"><div><b>Trial, auto-share</b><small>Instagram shares it with followers if it performs well</small></div></label>
+        <label><input type="radio" name="igType" value="normal"><div><b>Regular reel</b><small>Posted to all followers</small></div></label>
+      </div>
+      <div class="opt"><div>Background music<small>Instagram's track, level 8 — fills the silence only</small></div><label class="sw"><input type="checkbox" id="igMusic" checked><span></span></label></div>
+      <div class="opt" id="igFeedRow"><div>Also in the main feed<small>Regular reels only</small></div><label class="sw"><input type="checkbox" id="igFeed" checked><span></span></label></div>
+    </div>
+
+    <div id="ttOpts" class="hidden">
+      <label class="h">Publish</label>
+      <div class="radio">
+        <label><input type="radio" name="ttMode" value="direct" checked><div><b>Post now</b><small>Publishes with this caption</small></div></label>
+        <label><input type="radio" name="ttMode" value="draft"><div><b>Send to drafts</b><small>Finish and post in the TikTok app (caption is not carried over)</small></div></label>
+      </div>
+      <div id="ttDirect">
+        <div style="margin-top:12px">
+          <label class="h">Who can view this video</label>
+          <select id="ttPrivacy"><option value="" selected disabled>Select privacy</option></select>
+        </div>
+        <div style="margin-top:8px">
+          <div class="opt" id="rowComment"><div>Allow comments</div><label class="sw"><input type="checkbox" id="ttComment"><span></span></label></div>
+          <div class="opt" id="rowDuet"><div>Allow Duet</div><label class="sw"><input type="checkbox" id="ttDuet"><span></span></label></div>
+          <div class="opt" id="rowStitch"><div>Allow Stitch</div><label class="sw"><input type="checkbox" id="ttStitch"><span></span></label></div>
+          <div class="opt"><div>Disclose commercial content<small>This video promotes a brand, product or service</small></div><label class="sw"><input type="checkbox" id="ttCommercial"><span></span></label></div>
+          <div id="ttCommercialOpts" class="hidden" style="padding:6px 0 4px 2px">
+            <label class="row"><input type="checkbox" id="ttYourBrand"> Your brand <small style="color:var(--dim)">— you are promoting yourself or your own business</small></label>
+            <label class="row" style="margin-top:6px"><input type="checkbox" id="ttBranded"> Branded content <small style="color:var(--dim)">— in exchange for something of value</small></label>
+            <div class="consent" id="ttCommercialNote" style="margin-top:6px"></div>
+          </div>
+        </div>
+      </div>
+      <p class="consent" id="ttConsent"></p>
+    </div>
+
+    <button class="btn primary" id="publish">Publish</button>
+    <div id="result"></div>
+    <pre class="log hidden" id="log"></pre>
+  </section>
+</main>
+<div class="toast hidden" id="toast"></div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+let reels = [], acc = {}, cur = null, platform = "instagram";
+const PRIV = { PUBLIC_TO_EVERYONE: "Everyone", MUTUAL_FOLLOW_FRIENDS: "Friends", FOLLOWER_OF_CREATOR: "Followers", SELF_ONLY: "Only me" };
+const PRIV_ARG = { PUBLIC_TO_EVERYONE: "public", MUTUAL_FOLLOW_FRIENDS: "friends", FOLLOWER_OF_CREATOR: "followers", SELF_ONLY: "self" };
+
+function toast(t) { const el = $("toast"); el.textContent = t; el.classList.remove("hidden"); setTimeout(() => el.classList.add("hidden"), 4000); }
+async function api(path, body) {
+  const r = await fetch(path, body ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) } : {});
+  return r.json();
+}
+
+function renderList() {
+  $("list").innerHTML = reels.map((r) => {
+    const ig = r.published.filter((p) => p.platform === "instagram").length, tt = r.published.filter((p) => (p.platform || "").startsWith("tiktok")).length;
+    return `<div class="reel ${cur && cur.id === r.id ? "sel" : ""}" data-id="${r.id}"><div class="n">${r.name}</div>
+      <div class="m"><span>${r.client}</span>${ig ? `<span class="tag ig">IG ×${ig}</span>` : ""}${tt ? `<span class="tag tt">TikTok ×${tt}</span>` : ""}${r.caption ? "" : '<span class="tag">no caption</span>'}</div></div>`;
+  }).join("");
+  document.querySelectorAll(".reel").forEach((el) => (el.onclick = () => select(el.dataset.id)));
+}
+
+function videoFor(r) { return platform === "tiktok" && r.tiktok ? r.tiktok : r.plain; }
+function select(id) {
+  cur = reels.find((r) => r.id === id);
+  $("caption").value = cur.caption; count();
+  const match = [...$("igSel").options].find((o) => o.value.replace(/[^a-z]/gi, "").toLowerCase().includes(cur.client.replace(/[^a-z]/gi, "").toLowerCase()));
+  if (match) $("igSel").value = match.value;  // the reel's client account by default
+  showVideo(); renderList(); $("result").innerHTML = ""; $("log").classList.add("hidden");
+}
+function showVideo() {
+  if (!cur) return;
+  const f = videoFor(cur);
+  if ($("player").dataset.f !== f) { $("player").src = "/media/" + f; $("player").dataset.f = f; }
+  $("file").textContent = f.split("/").pop() + (platform === "instagram" ? " — Instagram adds its music at upload" : " — music baked in");
+}
+function count() { const n = [...$("caption").value].length; $("count").textContent = `${n} / 2200`; }
+
+function setPlatform(p) {
+  platform = p;
+  $("tabIg").classList.toggle("on", p === "instagram"); $("tabTt").classList.toggle("on", p === "tiktok");
+  $("igOpts").classList.toggle("hidden", p !== "instagram"); $("ttOpts").classList.toggle("hidden", p !== "tiktok");
+  $("igAccount").classList.toggle("hidden", p !== "instagram"); $("ttAccount").classList.toggle("hidden", p !== "tiktok");
+  showVideo(); validate();
+}
+
+function renderAccounts() {
+  const ig = acc.instagram || {}, tt = acc.tiktok || {};
+  $("igChip").classList.toggle("on", !!ig.ok);
+  $("igChip").innerHTML = `<span class="dot"></span>Instagram${ig.ok ? " · " + ig.accounts.length + " accounts" : ""}`;
+  $("igSel").innerHTML = (ig.accounts || []).map((a) => `<option value="${a.username}">@${a.username} · ${a.followers ?? "?"} followers</option>`).join("");
+  $("ttChip").classList.toggle("on", !!tt.ok);
+  if (tt.ok) {
+    const c = tt.creator;
+    $("ttChip").innerHTML = `<img src="${c.creator_avatar_url}" alt="">@${c.creator_username}`;
+    $("ttAvatar").src = c.creator_avatar_url; $("ttNick").textContent = c.creator_nickname; $("ttUser").textContent = "@" + c.creator_username;
+    $("ttPrivacy").innerHTML = '<option value="" selected disabled>Select privacy</option>' + c.privacy_level_options.map((o) => `<option value="${o}">${PRIV[o] || o}</option>`).join("");
+    for (const [row, box, off] of [["rowComment", "ttComment", c.comment_disabled], ["rowDuet", "ttDuet", c.duet_disabled], ["rowStitch", "ttStitch", c.stitch_disabled]]) {
+      $(box).disabled = !!off; $(box).checked = false; $(row).classList.toggle("dis", !!off);
+    }
+    $("ttConnect").textContent = "Reconnect TikTok";
+  } else {
+    $("ttChip").innerHTML = '<span class="dot"></span>TikTok · not connected';
+    $("ttNick").textContent = "Not connected"; $("ttUser").textContent = "Use “Connect TikTok” above";
+  }
+  validate();
+}
+
+function consentText() {
+  const branded = $("ttCommercial").checked && $("ttBranded").checked;
+  const mus = '<a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank">Music Usage Confirmation</a>';
+  const bc = '<a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank">Branded Content Policy</a>';
+  $("ttConsent").innerHTML = `By posting, you agree to TikTok's ${branded ? bc + " and " : ""}${mus}.`;
+  const yb = $("ttYourBrand").checked;
+  $("ttCommercialNote").textContent = branded ? "Your video will be labeled “Paid partnership”." : yb ? "Your video will be labeled “Promotional content”." : "";
+  // branded content can't be private
+  const self = [...$("ttPrivacy").options].find((o) => o.value === "SELF_ONLY");
+  if (self) { self.disabled = branded; if (branded && $("ttPrivacy").value === "SELF_ONLY") $("ttPrivacy").value = ""; }
+}
+
+function validate() {
+  let ok = !!cur, why = "";
+  if (platform === "instagram") { ok = ok && (acc.instagram || {}).ok; }
+  else {
+    const direct = document.querySelector('input[name=ttMode]:checked').value === "direct";
+    $("ttDirect").classList.toggle("hidden", !direct);
+    ok = ok && (acc.tiktok || {}).ok;
+    if (direct && !$("ttPrivacy").value) { ok = false; why = "Select who can view this video"; }
+    if (direct && $("ttCommercial").checked && !$("ttYourBrand").checked && !$("ttBranded").checked) { ok = false; why = "Choose Your brand and/or Branded content"; }
+  }
+  $("publish").disabled = !ok;
+  $("publish").textContent = why || (platform === "instagram" ? "Publish to Instagram" : (document.querySelector('input[name=ttMode]:checked').value === "direct" ? "Post to TikTok" : "Send to TikTok drafts"));
+}
+
+$("tabIg").onclick = () => setPlatform("instagram");
+$("tabTt").onclick = () => setPlatform("tiktok");
+$("caption").oninput = count;
+document.querySelectorAll("input[name=ttMode], input[name=igType]").forEach((el) => (el.onchange = () => { $("igFeedRow").classList.toggle("dis", document.querySelector("input[name=igType]:checked").value !== "normal"); validate(); }));
+["ttPrivacy", "ttYourBrand", "ttBranded"].forEach((id) => ($(id).onchange = () => { consentText(); validate(); }));
+$("ttCommercial").onchange = () => { $("ttCommercialOpts").classList.toggle("hidden", !$("ttCommercial").checked); consentText(); validate(); };
+
+$("save").onclick = async () => {
+  if (!cur) return;
+  await api("/api/caption", { id: cur.id, caption: $("caption").value }); cur.caption = $("caption").value; renderList(); toast("Caption saved");
+};
+$("gen").onclick = async () => {
+  if (!cur) return;
+  const b = $("gen"); b.disabled = true; b.innerHTML = '<span class="spin"></span> Writing…';
+  const r = await api("/api/caption/generate", { id: cur.id, note: $("note").value, ig: $("igSel").value });
+  b.disabled = false; b.textContent = "✨ Generate";
+  if (r.ok) { $("caption").value = r.caption; count(); toast("Caption written by the agent — review, then Save or Publish"); }
+  else toast("Agent failed: " + (r.error || "").slice(-160));
+};
+$("ttConnect").onclick = async () => { const r = await api("/api/tiktok/login"); location.href = r.url; };
+
+$("publish").onclick = async () => {
+  const b = $("publish"); b.disabled = true; b.innerHTML = '<span class="spin"></span> Publishing…';
+  $("result").innerHTML = ""; $("log").classList.add("hidden");
+  const body = { id: cur.id, platform, caption: $("caption").value };
+  if (platform === "instagram") {
+    const t = document.querySelector("input[name=igType]:checked").value;
+    Object.assign(body, { account: $("igSel").value, music: $("igMusic").checked, trial: t === "normal" ? null : t, no_feed: t === "normal" && !$("igFeed").checked });
+  } else {
+    const mode = document.querySelector("input[name=ttMode]:checked").value;
+    Object.assign(body, { mode, privacy: PRIV_ARG[$("ttPrivacy").value], no_comments: !$("ttComment").checked, no_duet: !$("ttDuet").checked, no_stitch: !$("ttStitch").checked,
+      brand_organic: $("ttCommercial").checked && $("ttYourBrand").checked, brand_content: $("ttCommercial").checked && $("ttBranded").checked });
+  }
+  const r = await api("/api/publish", body);
+  $("result").innerHTML = r.ok ? `<div class="res ok">✓ Done${r.link ? ` — <a href="${r.link}" target="_blank">${r.link}</a>` : ""}</div>` : `<div class="res err">✗ Not published — see the log</div>`;
+  $("log").textContent = r.output; $("log").classList.remove("hidden");
+  cur.caption = body.caption; reels = await api("/api/reels"); cur = reels.find((x) => x.id === cur.id); renderList(); validate();
+};
+
+(async () => {
+  const msg = new URLSearchParams(location.search).get("msg"); if (msg) { toast(msg); history.replaceState(null, "", "/"); }
+  reels = await api("/api/reels"); if (reels.length) select(reels[0].id); renderList();
+  consentText();
+  acc = await api("/api/accounts"); renderAccounts(); if (cur) select(cur.id);
+})();
+</script>
+</body>
+</html>
