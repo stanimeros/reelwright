@@ -1,16 +1,18 @@
-// Remotion entry: one <Folder> per client. Add compositions with
-// tools/video/register_composition.py (inserts into the client's folder, no duplicates).
-import { Composition, Folder, registerRoot } from "remotion";
-import { ReelVideo_demo, ReelVideo_demo_DURATION } from "./example/compositions/reel/demo/ReelVideo_demo";
+// Remotion entry. Every client registers its own compositions in src/<client>/Root.jsx
+// (export const Root = one <Folder name="<client>">); this file just collects them, so
+// client folders can stay out of git (see .gitignore) while the entry point is shared.
+// Add compositions with tools/video/register_composition.py --client <client> …
+import { registerRoot } from "remotion";
 
-export const RemotionRoot = () => {
-  return (
-    <>
-      <Folder name="example">
-        <Composition id="example-reel-demo" component={ReelVideo_demo} durationInFrames={ReelVideo_demo_DURATION} fps={30} width={1080} height={1920} />
-      </Folder>
-    </>
-  );
-};
+const roots = require.context("./", true, /^\.\/[^/]+\/Root\.jsx$/);
+const ROOTS = roots.keys().sort().map((k) => roots(k).Root);
+
+export const RemotionRoot = () => (
+  <>
+    {ROOTS.map((ClientRoot, i) => (
+      <ClientRoot key={i} />
+    ))}
+  </>
+);
 
 registerRoot(RemotionRoot);

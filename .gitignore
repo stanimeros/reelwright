@@ -30,3 +30,14 @@ public/library/sounds/*
 .agents/skills/*/
 !.agents/skills/video/
 !.agents/skills/remotion-smooth-playback/
+# Local-only library assets (brand logos, non-OFL / client fonts): only the shipped set is tracked
+public/library/logos/
+public/library/fonts/*
+!public/library/fonts/OFL-*.txt
+!public/library/fonts/Comfortaa-*
+!public/library/fonts/Manrope-*
+!public/library/fonts/PlayfairDisplay-*
+!public/library/fonts/PlaypenSans-*
+!public/library/fonts/geologica-*
+# Machine-local agent notes (client pointers, preferences)
+CLAUDE.local.md

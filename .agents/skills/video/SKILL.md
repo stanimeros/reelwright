@@ -5,7 +5,7 @@ description: >-
   in this repo with Remotion and the small tools in tools/video/. Use for ANY reel,
   video, clip, footage, takes, script lines, transcription, subtitles/captions, jump
   cuts, trims, music/SFX, hook text, split-screen ads, vlogs, Remotion compositions,
-  src/index.jsx registration, Studio previews, stills or renders in this repo, and
+  composition registration (src/<client>/Root.jsx), Studio previews, stills or renders in this repo, and
   whenever the user drops new recordings (e.g. from ~/Downloads) to turn into a reel —
   and when adding or changing anything in tools/video/ or src/kit/.
 ---
@@ -133,8 +133,8 @@ CLIENT=myclient; CLIP=20261017; C=public/$CLIENT/clips/$CLIP; SRC=src/$CLIENT/co
 9. **Cut check:** `tools/video/check_cuts.py $SRC/takes.js --fix`, then run it
    again without `--fix` — it must exit 0. Repeat after every from/to/speed edit.
 10. **Register:** `tools/video/register_composition.py --client $CLIENT --id $CLIENT-reel-$CLIP --export ReelVideo_$CLIP --import ./$CLIENT/compositions/reel/$CLIP/ReelVideo_$CLIP`
-    (needs `ReelVideo_<CLIP>_DURATION` exported; skip if `src/index.jsx`
-    already maps over a combos object).
+    (needs `ReelVideo_<CLIP>_DURATION` exported; skip if the client's
+    `Root.jsx` already maps over a combos object).
 11. **Self-check layout** with stills (`tools/video/render_frames.py --comp <id> --out <scratch dir> 15 90 300`
     or `npx remotion still`) and look at them — then tell the user which
     compositions to preview in Studio (`npm start`). Don't render.
@@ -316,7 +316,12 @@ the song *is* the edit (recipe E).
 - **`src/` is locked read-only** (`tools/video/lock_sources.py`) so Remotion Studio can't save drags into
   the code. Run `tools/video/lock_sources.py unlock` before editing and `lock` when you hand over. If a
   reel suddenly starts late / is blank, look for Studio-injected props (`from={…}`, `hidden`) in its JSX.
-- New compositions go inside the client's `<Folder>` in `src/index.jsx` — use
+- **Font family names are global** across all clients (every `Root.jsx` loads together in Studio):
+  give a client's fonts its own family name (`loadLibraryFonts("acme-fonts", [["Acme Inter", …]])`),
+  never a plain shared name like "Google Sans" — two clients declaring one family with different
+  files makes text metrics depend on load order.
+- New compositions go in the client's `src/<client>/Root.jsx` (collected by `src/index.jsx`; never
+  register client reels in `src/index.jsx` itself — it is public) — use
   `register_composition.py`, don't hand-insert duplicates.
 
 ## 5. Grow the toolbox (every reel leaves it better)

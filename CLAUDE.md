@@ -24,8 +24,9 @@ out/<client>/reel/<CLIP>/        <name>.mp4 (no music) + <name>_tiktok.mp4 (quie
 ```
 
 Client folders under `src/` and `public/` are gitignored by default (see `.gitignore`); `<CLIP>`
-is the recording date (`20261019`). Composition id: `<client>-reel-<CLIP>`, registered with
-`tools/video/register_composition.py`.
+is the recording date (`20261019`). Composition id: `<client>-reel-<CLIP>`, registered in the client's own
+`src/<client>/Root.jsx` with `tools/video/register_composition.py` (`src/index.jsx` collects
+every `Root.jsx` — never put client names in it).
 
 ## Workflow
 

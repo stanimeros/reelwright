@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
 """
-register_composition.py — add a <Composition> to src/index.jsx inside its
-client's <Folder name="<client>"> (the folder block is created if missing).
+register_composition.py — add a <Composition> to src/<client>/Root.jsx, the
+client's own registry (one <Folder name="<client>">; created if missing).
+src/index.jsx collects every src/<client>/Root.jsx by itself, so client
+folders can stay out of git.
 
   tools/video/register_composition.py --client <c> --id <comp-id> \
-      --export <ExportName> --import <./path/from/src/without-ext> [--index src/index.jsx]
-  tools/video/register_composition.py --check --id <comp-id> --import <...>   # exit 0 if registered
+      --export <ExportName> --import <./<c>/compositions/…/File (from src/, no ext)>
+  tools/video/register_composition.py --check --id <comp-id> [--client <c>]   # exit 0 if registered
+
+The import may also be given relative to the client folder ("./compositions/…").
 
 Duration comes from `<ExportName>_DURATION` (exported next to the component).
 "Already registered" = the literal id="<comp-id>", a template-literal id whose
@@ -45,41 +49,52 @@ def main():
     p.add_argument("--id", required=True)
     p.add_argument("--export")
     p.add_argument("--import", dest="imp", help='import path relative to src/, e.g. "./stanimeros/compositions/reel/20261019/ReelVideo_20261019"')
-    p.add_argument("--index", type=Path, default=ROOT / "src" / "index.jsx")
     p.add_argument("--check", action="store_true", help="only report whether it is registered")
     p.add_argument("--fps", type=int, default=30)
     p.add_argument("--width", type=int, default=1080)
     p.add_argument("--height", type=int, default=1920)
     a = p.parse_args()
 
-    src = a.index.read_text(encoding="utf-8")
-    if is_registered(src, a.id, a.export, a.imp):
-        print(f"✓ index.jsx — {a.id} already registered")
-        return
+    src_dir = ROOT / "src"
+    roots = [src_dir / a.client / "Root.jsx"] if a.client else sorted(src_dir.glob("*/Root.jsx"))
+    imp = a.imp
+    if imp and a.client and imp.startswith(f"./{a.client}/"):
+        imp = "./" + imp[len(f"./{a.client}/"):]  # src-relative → client-relative
+    for r in roots:
+        if r.exists() and is_registered(r.read_text(encoding="utf-8"), a.id, a.export, imp):
+            print(f"✓ {r.relative_to(ROOT)} — {a.id} already registered")
+            return
     if a.check:
-        print(f"✗ index.jsx — {a.id} not registered")
+        print(f"✗ {a.id} not registered")
         sys.exit(1)
-    if not (a.client and a.export and a.imp):
+    if not (a.client and a.export and imp):
         sys.exit("error: --client, --export and --import are required to register")
 
-    import_line = f'import {{ {a.export}, {a.export}_DURATION }} from "{a.imp}";'
+    root = roots[0]
+    src = root.read_text(encoding="utf-8") if root.exists() else TEMPLATE.format(client=a.client)
+    import_line = f'import {{ {a.export}, {a.export}_DURATION }} from "{imp}";'
     if import_line not in src:
         src = _insert_import(src, import_line)
+    comp = (f'    <Composition id="{a.id}" component={{{a.export}}} durationInFrames={{{a.export}_DURATION}} '
+            f'fps={{{a.fps}}} width={{{a.width}}} height={{{a.height}}} />\n')
+    folder = re.search(r'^\s*<Folder name="' + re.escape(a.client) + r'">\n', src, re.M)
+    if not folder:
+        sys.exit(f"error: no <Folder name=\"{a.client}\"> in {root}")
+    src = src[:folder.end()] + comp + src[folder.end():]
+    root.parent.mkdir(parents=True, exist_ok=True)
+    root.write_text(src, encoding="utf-8")
+    print(f"✓ {root.relative_to(ROOT)} — registered {a.id}")
 
-    comp = (f'        <Composition\n          id="{a.id}"\n          component={{{a.export}}}\n'
-            f'          durationInFrames={{{a.export}_DURATION}}\n          fps={{{a.fps}}}\n'
-            f'          width={{{a.width}}}\n          height={{{a.height}}}\n        />\n')
-    folder = re.search(r'^(\s*)<Folder name="' + re.escape(a.client) + r'">\n', src, re.M)
-    if folder:
-        src = src[:folder.end()] + comp + src[folder.end():]
-    else:
-        close = src.rfind("    </>")
-        if close < 0:
-            sys.exit("error: can't find the closing </> of RemotionRoot in index.jsx")
-        block = f'      <Folder name="{a.client}">\n' + comp + "      </Folder>\n"
-        src = src[:close] + block + src[close:]
-    a.index.write_text(src, encoding="utf-8")
-    print(f"✓ index.jsx — registered {a.id} in folder {a.client}")
+
+TEMPLATE = """// {client}'s compositions — collected by src/index.jsx (every src/<client>/Root.jsx).
+// tools/video/register_composition.py --client {client} … adds new ones at the top.
+import {{ Composition, Folder }} from "remotion";
+
+export const Root = () => (
+  <Folder name="{client}">
+  </Folder>
+);
+"""
 
 
 def _insert_import(src, line):

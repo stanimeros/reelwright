@@ -74,7 +74,7 @@ in `src/<client>/widgets/`.
 
 | tool | does | use |
 |---|---|---|
-| `register_composition.py` | add a `<Composition>` to `src/index.jsx` inside the client's `<Folder>` (no duplicates) | `--client --id --export --import` |
+| `register_composition.py` | add a `<Composition>` to `src/<client>/Root.jsx` (the client's own registry, created if missing; `src/index.jsx` collects every client's `Root.jsx`, no duplicates) | `--client --id --export --import` |
 | `cc0_music.py` | grow the shared CC0 / public-domain music library `public/library/music/` from Wikimedia Commons (license re-checked; files named `<style>__<energy>__<bpm>bpm__<artist-title>.mp3`; `index.md`/`index.json` with sources). For baked beds (`render.py --both`, `add_music.py`) and montage songs (kit `Music`) | `search "chill hip hop" [--artist]` · `get "<File:…>"` · `library [--artist …]` |
 
 ## Finish / export

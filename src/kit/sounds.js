@@ -19,6 +19,7 @@
 //   <author>-<name>-<id>  Pixabay Content License: fine in videos and ads, never redistribute
 // Compare them by ear: tools/video/sfx_levels.py --audition out/library/sounds_audition.mp3
 // After adding a file: tools/video/sfx_levels.py.
+import { getStaticFiles } from "remotion";
 import { SFX_LUFS } from "./sfx_levels.js";
 
 const L = (f) => `library/sounds/${f}`;
@@ -62,8 +63,22 @@ export const SOUNDS = {
   "swoop-up": { src: [L("gen-swoop-up.mp3")], db: -14, ads: true, note: "growth, level up" },
 };
 
-// "ding" → "library/sounds/gen-ding.mp3": the first file of the entry that is installed
-// (measured in sfx_levels.js), so a checkout with only the CC0 set still has every name.
+// is this public/ file present? (Remotion's file list; outside Remotion: measured in sfx_levels.js)
+let FILES;
+function installed(f) {
+  if (FILES === undefined) {
+    try {
+      FILES = new Set(getStaticFiles().map((x) => x.name));
+    } catch {
+      FILES = null;
+    }
+    if (FILES && FILES.size === 0) FILES = null;
+  }
+  return FILES ? FILES.has(f) : SFX_LUFS[f] != null;
+}
+
+// "ding" → "library/sounds/gen-ding.mp3": the first file of the entry that is installed,
+// so a checkout with only the CC0 set still has every name.
 // A path is returned unchanged.
 export function soundSrc(nameOrPath) {
   if (!nameOrPath || nameOrPath.includes("/")) return nameOrPath;
@@ -72,7 +87,7 @@ export function soundSrc(nameOrPath) {
     console.warn(`[Sfx] unknown sound "${nameOrPath}" — names: ${Object.keys(SOUNDS).join(", ")}`);
     return null;
   }
-  const src = s.src.find((f) => SFX_LUFS[f] != null);
+  const src = s.src.find(installed);
   if (!src) console.warn(`[Sfx] "${nameOrPath}": none of its files installed — tools/video/make_sfx.py, then sfx_levels.py`);
   return src ?? null;
 }
