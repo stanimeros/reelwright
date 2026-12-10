@@ -88,9 +88,7 @@ gitignored here; keep them in a private repo of your own.
 
 ## Credits & license
 
-MIT — see [LICENSE](LICENSE). Built on the shoulders of
-[artemisln/edit-reel](https://github.com/artemisln/edit-reel) (sound generator, editing rules),
-[Vincentwei1021/video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) (motion grammar),
-[remotion-dev/skills](https://github.com/remotion-dev/skills), faster-whisper, Kenney and Google
-Fonts — the full list with licenses is in [CREDITS.md](CREDITS.md). Remotion has its own
+MIT — see [LICENSE](LICENSE). A few pieces are borrowed from other open projects and skills
+(e.g. a sound synthesizer, some motion and editing ideas); each one, with its license, is listed in
+[CREDITS.md](CREDITS.md). Remotion has its own
 [license](https://www.remotion.dev/docs/license) (company license above a small team size).

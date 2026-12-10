@@ -1,6 +1,7 @@
 # Credits
 
-reelwright grew out of other people's open work. Thank you.
+reelwright is written by [stanimeros](https://github.com/stanimeros). It borrows a few pieces from
+other open projects and skills, listed below with their licenses. Thank you to their authors.
 
 ## Code and ideas
 
