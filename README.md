@@ -47,7 +47,7 @@ npm start                            # Remotion Studio → open "example-reel-de
 
 Then, in your agent: *"Make a reel from the takes in ~/Downloads/shoot — client `myclient`, script in
 script.txt."* The agent follows `.agents/skills/video/SKILL.md` (Claude Code loads it as the
-`video` skill: `ln -s ../../.agents/skills/video .claude/skills/video`).
+`video` skill through the link in `.claude/skills/`; other agents read it via `AGENTS.md`).
 
 Render when you're happy:
 
@@ -88,7 +88,9 @@ gitignored here; keep them in a private repo of your own.
 
 ## Credits & license
 
-MIT — see [LICENSE](LICENSE). Asset licenses and acknowledgements in [CREDITS.md](CREDITS.md),
-including [artemisln/edit-reel](https://github.com/artemisln/edit-reel) for the sound generator
-and several editing rules. Remotion has its own
+MIT — see [LICENSE](LICENSE). Built on the shoulders of
+[artemisln/edit-reel](https://github.com/artemisln/edit-reel) (sound generator, editing rules),
+[Vincentwei1021/video-shotcraft](https://github.com/Vincentwei1021/video-shotcraft) (motion grammar),
+[remotion-dev/skills](https://github.com/remotion-dev/skills), faster-whisper, Kenney and Google
+Fonts — the full list with licenses is in [CREDITS.md](CREDITS.md). Remotion has its own
 [license](https://www.remotion.dev/docs/license) (company license above a small team size).

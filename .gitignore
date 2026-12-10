@@ -1,7 +1,12 @@
 node_modules/
 out/
 .remotion/
-.claude/
+.claude/*
+# …except our own skills, linked so Claude Code loads them right after a clone
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/video
+!.claude/skills/remotion-smooth-playback
 .venv/
 .DS_Store
 .env
