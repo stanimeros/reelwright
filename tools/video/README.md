@@ -22,6 +22,7 @@ alone don't show a blink, a bad frame or text off-screen.
 | `index_footage.py` | catalogue a whole folder (video + photos): duration, orientation, speech %, big-face %, motion, scene changes, per-file strip + overview pages; labels you assign are kept | `<dir> [--transcribe] [--hotwords]` · `<dir> --label <file> "beach, sunset"` |
 | `cut_sheet.py` | every cut candidate (the pauses, or `--cuts` you give) as a row: frames before/OUT/IN/after, words either side, voice envelope with the cut shaded, jump score | `<media> [--words transcripts.json\|subs.json] [--cuts "2.4-3.1,7.5"] [--min 0.6]` |
 | `render_frames.py` | stills of a composition at given frames (layout check) | `--comp <id> --out <dir> <frames…>` · `--sheet` (one labeled grid JPG) · `--dry-run` |
+| `check_studio.py <comp-id>…` | play compositions in the running Studio (headless Chrome) and report preview-only crashes/console errors — after a Remotion upgrade or a kit change |
 | `check_export.py` | pre-publish QA: text inside IG/TikTok/Meta UI zones (Apple Vision text boxes) + side edges, loudness (−14 LUFS target) / true peak / clipping / dead air, black & frozen frames, format. Prints WARN lines + a sheet of flagged frames. `render.py` runs it after every render; on stills it checks layout before rendering | `<mp4> [--platform ig\|tiktok\|meta\|all] [--strict]` · `<still.png\|dir>` |
 
 ## Listen (speech, pauses, music)

@@ -9,9 +9,9 @@
 //   audioOnly  play only the sound (a voice-over under a cutaway): no video
 //           decode, so cuts inside it seek instantly in preview, and the
 //           picture can never show
-import { createContext, useContext } from "react";
-import { AbsoluteFill, Audio, Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
-import { Video } from "@remotion/media";
+import { createContext, useContext, useMemo } from "react";
+import { AbsoluteFill, Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { Audio, Video } from "@remotion/media";
 import { lerp } from "./motion";
 
 const PHOTO_EXT = /\.(jpe?g|png|webp|heic)$/i;
@@ -20,6 +20,19 @@ const PHOTO_EXT = /\.(jpe?g|png|webp|heic)$/i;
 // footage. Inside it, video shots render with @remotion/media <Video> (the tag
 // that takes WebGL `effects`); everywhere else they stay OffthreadVideo.
 export const FootageFxContext = createContext(null);
+
+// @remotion/media <Video> with a STABLE effects array: Studio (≥ 4.0.54x) reconciles a video's effects
+// in a layout effect keyed on the array's identity and re-renders the frame — a fresh array on every
+// render (fxAt builds one) loops forever ("Maximum update depth exceeded"). Same effect types + params
+// → same array; it changes only when the look really changes (once per frame while an fx animates).
+const NO_FX = [];
+function FxVideo({ effects, style, ...props }) {
+  const sig = effects?.length ? effects.map((e) => `${e.definition?.type}:${JSON.stringify(e.params)}`).join("|") : "";
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stable = useMemo(() => (sig ? effects : NO_FX), [sig]);
+  const { objectFit, ...rest } = style ?? {}; // objectFit goes through the prop (@remotion/media warns otherwise)
+  return <Video muted effects={stable} style={rest} {...props} />;
+}
 
 export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) {
   const { fps } = useVideoConfig();
@@ -47,7 +60,7 @@ export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) 
   if (shot.audioOnly) {
     return (
       <>
-        <Audio src={videoSrc} startFrom={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} volume={shot.volume ?? defaultVolume} pauseWhenBuffering />
+        <Audio src={videoSrc} trimBefore={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} preservePitch volume={shot.volume ?? defaultVolume} />
         {children}
       </>
     );
@@ -56,12 +69,12 @@ export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) 
   if (fxAt) {
     return (
       <AbsoluteFill style={{ overflow: "hidden" }}>
-        {/* picture only: @remotion/media changes the pitch with playbackRate (measured +5.5 %
-            at 1.06×) — the sound plays through remotion <Audio>, which keeps the voice's pitch */}
-        <Audio src={videoSrc} startFrom={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} volume={shot.volume ?? defaultVolume} pauseWhenBuffering />
-        <Video
+        {/* picture only (muted); the sound is its own @remotion/media <Audio preservePitch> so the
+            voice keeps its pitch at talkSpeed 1.06–1.08 (the old remotion <Audio> tag did that too, but
+            at pause cuts two HTML audio tags of the same file overlapped in Studio = an echo) */}
+        <Audio src={videoSrc} trimBefore={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} preservePitch volume={shot.volume ?? defaultVolume} />
+        <FxVideo
           src={videoSrc}
-          muted
           trimBefore={Math.round((shot.from ?? 0) * fps)}
           playbackRate={shot.speed ?? 1}
           objectFit={fit}

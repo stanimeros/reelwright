@@ -3,7 +3,7 @@
 //   timeline   buildTimeline / groupShots / shotFrames  — shots → frames
 //   media      Shot / ShotTrack                         — video + photo (Ken Burns), premounted
 //   subtitles  Subtitles / ShotSubtitles / activeChunk / wordCues — word-highlighted captions, word → frame cues
-//   text       AccentText / PopIn / Typewriter / CountUp / BlurWords (blur-slide word reveal, *accent* font) / SplitText (letter-by-letter: rise, scatter, flip, pop, decode, type) / rgbSplit
+//   text       AccentText / PopIn / Typewriter / CountUp / BlurWords (blur-slide word reveal, *accent* font) / SplitText (letter-by-letter: rise, scatter, flip, pop, decode, type) / rgbSplit / makeWordPops (quick word-timed pops above the head)
 //   audio      Sfx / Music (montage song: fade, duck)
 //   sounds     SOUNDS / soundSrc / warnRepeatedSfx       — sound effects by meaning: <Sfx src="ding" />
 //   layout     REEL / SAFE / Split / FadeOut / Flash / FitInto / BlurPatch (feathered blur over a region or a graduated band)

@@ -1,5 +1,6 @@
 // Audio: one-shot sound effects and a background music bed.
 import { Audio, Sequence, interpolate, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { Audio as MediaAudio } from "@remotion/media";
 import { CLAMP } from "./motion";
 import { SFX_LUFS } from "./sfx_levels";
 import { soundDb, soundSrc } from "./sounds";
@@ -34,8 +35,11 @@ export function Sfx({ src: name, at = 0, db: dbProp, volume: rawVolume, durF, fr
   // neither given → the old fixed 0.25, so reels made before dB levels sound unchanged
   const volume = rawVolume ?? (db != null ? sfxVolume(src, db) : 0.25);
   return (
-    <Sequence from={Math.max(0, Math.round(at))} durationInFrames={durF ?? 3 * fps} layout="none">
-      <Audio src={staticFile(src)} volume={volume} startFrom={Math.round(from * fps)} pauseWhenBuffering />
+    // premounted a second ahead + @remotion/media (Web Audio): an HTML <audio> that only starts loading on
+    // its frame made Studio pause to buffer (an fps drop at every sound) and re-sync (the sound twice);
+    // a short effect must never stall playback, so no pauseWhenBuffering either. Renders were never affected.
+    <Sequence from={Math.max(0, Math.round(at))} durationInFrames={durF ?? 3 * fps} premountFor={fps} layout="none">
+      <MediaAudio src={staticFile(src)} volume={volume} trimBefore={Math.round(from * fps)} />
     </Sequence>
   );
 }

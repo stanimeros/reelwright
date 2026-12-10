@@ -136,3 +136,43 @@ export function SplitText({ f: fIn, text, at = 0, mode = "rise", stagger = 2, du
 
 /** Red/cyan channel split as a text-shadow (chromatic aberration on a hit); amt in px. */
 export const rgbSplit = (amt) => (amt > 0.3 ? `${amt}px 0 rgba(255,70,70,0.75), ${-amt}px 0 rgba(60,220,255,0.75)` : "none");
+
+// ── Quick word pops above the head ─────────────────────────────────────────────
+// User's rule (2026-12-10): on-screen graphics are QUICK — they pop on their spoken word, stay only as
+// long as it takes to read them, and leave; they sit in the top band ABOVE the head (y ≈ 280–520), so
+// they never fight the subtitles on the chest or cover the face.
+//
+//   const Pops = makeWordPops([
+//     { word: "email", content: <Pill icon={Mail}>Email</Pill>, text: "Email" },
+//     { word: "drive", nth: 0, content: …, hold: 1.4 },   // hold (s) overrides the reading time
+//   ]);
+//   OVERLAYS = { A2: Pops }   // a makeCutawayReel overlay: gets ({ durF, cue })
+//
+// Each item shows from cue(word) − lead until max(readSeconds(text), minHold) later, cut short 3 frames
+// before the next item lands (one pop at a time), and never past the take's end. `top` = y of the
+// band's top edge (default 280: just under the platforms' top UI), centered horizontally.
+export function makeWordPops(items, { top = 280, minHold = 1.1, lead = 3 } = {}) {
+  function WordPops({ durF, cue }) {
+    const frame = useCurrentFrame();
+    const { fps } = useVideoConfig();
+    const K = fps / 30;
+    const starts = items.map((it) => cue(it.word, it.nth ?? 0, -1) - Math.round((it.lead ?? lead) * K));
+    return items.map((it, i) => {
+      if (starts[i] < 0 - lead * K) return null; // word not in this take
+      const at = Math.max(0, starts[i]);
+      const read = it.hold ?? Math.max(minHold, it.text ? 0.5 + 0.06 * String(it.text).length : minHold);
+      const nextAt = starts.slice(i + 1).find((s) => s >= 0);
+      const end = Math.min(at + Math.round(read * fps), nextAt != null ? nextAt - Math.round(3 * K) : Infinity, durF);
+      if (frame < at || frame >= end) return null;
+      const p = sp(frame, fps, at, SPRINGS.pop);
+      const out = lerp(frame, end - 5 * K, end, 0, 1);
+      return (
+        <div key={i} style={{ position: "absolute", top, left: 140, right: 140, display: "flex", justifyContent: "center",
+          opacity: Math.min(1, p * 1.6) * (1 - out), transform: `translateY(${(1 - p) * -40 - out * 30}px) scale(${lerp(p, 0, 1, 0.85, 1)})` }}>
+          {it.content}
+        </div>
+      );
+    });
+  }
+  return WordPops;
+}
