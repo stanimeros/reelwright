@@ -138,9 +138,9 @@ export function SplitText({ f: fIn, text, at = 0, mode = "rise", stagger = 2, du
 export const rgbSplit = (amt) => (amt > 0.3 ? `${amt}px 0 rgba(255,70,70,0.75), ${-amt}px 0 rgba(60,220,255,0.75)` : "none");
 
 // ── Quick word pops above the head ─────────────────────────────────────────────
-// User's rule (2026-12-10): on-screen graphics are QUICK — they pop on their spoken word, stay only as
-// long as it takes to read them, and leave; they sit in the top band ABOVE the head (y ≈ 280–520), so
-// they never fight the subtitles on the chest or cover the face.
+// Quick pops on their spoken word, one at a time (top band, or `bottom`-anchored). Since 2026-12-11 the
+// user prefers HeldCard / CardSequence below for talking reels: pops above the head covered the forehead
+// and flashed by too fast. Keep pops for single short labels that really are quick.
 //
 //   const Pops = makeWordPops([
 //     { word: "email", content: <Pill icon={Mail}>Email</Pill>, text: "Email" },
@@ -151,7 +151,7 @@ export const rgbSplit = (amt) => (amt > 0.3 ? `${amt}px 0 rgba(255,70,70,0.75), 
 // Each item shows from cue(word) − lead until max(readSeconds(text), minHold) later, cut short 3 frames
 // before the next item lands (one pop at a time), and never past the take's end. `top` = y of the
 // band's top edge (default 280: just under the platforms' top UI), centered horizontally.
-export function makeWordPops(items, { top = 280, minHold = 1.1, lead = 3 } = {}) {
+export function makeWordPops(items, { top = 280, bottom, minHold = 1.1, lead = 3 } = {}) {
   function WordPops({ durF, cue }) {
     const frame = useCurrentFrame();
     const { fps } = useVideoConfig();
@@ -167,7 +167,7 @@ export function makeWordPops(items, { top = 280, minHold = 1.1, lead = 3 } = {})
       const p = sp(frame, fps, at, SPRINGS.pop);
       const out = lerp(frame, end - 5 * K, end, 0, 1);
       return (
-        <div key={i} style={{ position: "absolute", top, left: 140, right: 140, display: "flex", justifyContent: "center",
+        <div key={i} style={{ position: "absolute", ...(bottom != null ? { bottom } : { top }), left: 140, right: 140, display: "flex", justifyContent: "center",
           opacity: Math.min(1, p * 1.6) * (1 - out), transform: `translateY(${(1 - p) * -40 - out * 30}px) scale(${lerp(p, 0, 1, 0.85, 1)})` }}>
           {it.content}
         </div>
@@ -175,4 +175,43 @@ export function makeWordPops(items, { top = 280, minHold = 1.1, lead = 3 } = {})
     });
   }
   return WordPops;
+}
+
+// ── Held cards: graphics that stay readable ────────────────────────────────────
+// User's rule (2026-12-11): a graphic must stay long enough to be seen — no one-second flashes — and
+// must not cover the face: cards sit on the chest just above the subtitles (default bottom 600 with the
+// cutaway subtitles at bottom 490) and stay up from their word to the end of the take (or of a span),
+// with steps INSIDE the card lighting up on their words instead of a new pop per word.
+//
+//   <HeldCard from={cue("email")} to={durF}>            // springs in at `from`, fades out before `to`
+//     <MyStepCard steps={[{ at: cue("email"), label: "Email" }, …]} />
+//   </HeldCard>
+//   const on = stepOn(frame, fps, step.at);              // 0 → 1 spring once the step's word is said
+export function HeldCard({ from = 0, to, bottom = 600, top, side = 70, outF = 5, children }) {
+  const frame = useCurrentFrame();
+  const { fps } = useVideoConfig();
+  const K = fps / 30;
+  if (frame < from || (to != null && frame >= to)) return null;
+  const p = sp(frame, fps, from, SPRINGS.pop);
+  const out = to != null ? lerp(frame, to - outF * K, to, 0, 1) : 0;
+  return (
+    <div style={{ position: "absolute", ...(top != null ? { top } : { bottom }), left: side, right: side, display: "flex", justifyContent: "center",
+      opacity: Math.min(1, p * 1.6) * (1 - out), transform: `translateY(${(1 - p) * 40 + out * 20}px) scale(${lerp(p, 0, 1, 0.9, 1)})` }}>
+      {children}
+    </div>
+  );
+}
+
+/** 0 → 1 (spring) once frame passes `at`; 0 before. For steps that light up inside a held card. */
+export const stepOn = (frame, fps, at) => (at == null || frame < at ? 0 : sp(frame, fps, at, SPRINGS.pop));
+
+/** Held cards one after another: each stays from its `from` until the next card's `from` (or `end`), so a card
+ *  that lights up on a take's last word carries over the cut instead of flashing. Cards with from < 0 are skipped.
+ *  Per card `top` (e.g. 255: a one-line pill above the head, where it fits) or `bottom` overrides the chest default.
+ *    <CardSequence end={durF} cards={[{ from: cue("A2", "email"), content: <Flow/> }, { from: cue("A5", "χρονο"), content: … }]} /> */
+export function CardSequence({ cards, end, bottom = 600, side = 70 }) {
+  const list = cards.filter((c) => c.from >= 0).sort((a, b) => a.from - b.from);
+  return list.map((c, i) => (
+    <HeldCard key={i} from={c.from} to={i + 1 < list.length ? list[i + 1].from : end} top={c.top} bottom={c.bottom ?? bottom} side={side}>{c.content}</HeldCard>
+  ));
 }

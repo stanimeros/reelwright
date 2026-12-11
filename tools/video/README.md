@@ -70,7 +70,7 @@ Compositions are built from the shared kit in **`src/kit/`** — `buildTimeline`
 `nearestBeat` (with `music_beats.py`), `makeCutawayReel` (full-screen talking reel engine: takes + cutaway visuals + overlays,
 `spans` = one graphic pinned over a run of takes; client look via `look`), `GradeFilters` / `Vignette` (per-take color grade from `grade_footage.py`), `TalkCamera` / `FxOverlays` (face zooms timed to words, punch-in at jump cuts, hook fx: camera moves (zoom-in, pull-back, shake, whip, bounce) + Remotion's WebGL `@remotion/effects` on the footage (light leak, zoom blur, chromatic aberration, shine, glow), flash, sound-only swells with `sfxFrom` — `makeCutawayReel({ grades, camera })`), `CommentCard` (IG-style
 "reply to comment" sticker), `makeBubbleFeed` (word-timed text bubbles running through a talking reel like a reply thread;
-checks every cue word exists and every bubble stays readable — `[BubbleFeed]` warnings in `npx remotion compositions`). Client look (fonts, logo, colors) stays
+checks every cue word exists and every bubble stays readable — `[BubbleFeed]` warnings in `npx remotion compositions`), `HeldCard` / `CardSequence` / `stepOn` (talking-reel graphics as compact cards on the chest just above the subtitles, each held until the next takes over — also across cuts in a `span` — with steps lighting up on their words; `makeWordPops` = quick one-word pops). Client look (fonts, logo, colors) stays
 in `src/<client>/widgets/`.
 
 | tool | does | use |
