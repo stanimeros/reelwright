@@ -30,7 +30,8 @@ Options:
   --props <json>  input props (merged with noMusic when a bed is added)
   --crf <n>       default 16
   --no-loudnorm   skip the post-render two-pass loudness normalization to
-                  -14 LUFS / -1.5 dBTP (social target; on by default except --preview)
+                  -14 LUFS / -1.5 dBTP (social target; on by default except --preview;
+                  skipped by itself when the render has no audio stream)
   --platform <p>  ig|tiktok|meta|all — UI zones for the export check (default all)
   --no-check      skip check_export.py (runs after every render: text in the
                   apps' UI zones, loudness/peaks/silence, black/frozen frames —
@@ -131,7 +132,12 @@ def main():
         print(f"✓ Scaled to {w}×{h}")
 
     if not a.no_loudnorm and not a.preview:
-        normalize(out, lufs=-14, tp=-1.5, backup=False)
+        has_audio = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries", "stream=index",
+                                    "-of", "csv=p=0", out], capture_output=True, text=True).stdout.strip()
+        if has_audio:
+            normalize(out, lufs=-14, tp=-1.5, backup=False)
+        else:  # a silent reel (all volume 0, music added in the app): nothing to normalize
+            print("✓ No audio stream (silent reel) — loudness normalization skipped")
 
     if not a.no_check:
         subprocess.run([sys.executable, str(Path(__file__).resolve().parent / "check_export.py"), out, "--platform", a.platform])

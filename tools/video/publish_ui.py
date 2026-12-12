@@ -9,13 +9,13 @@ CLI tools — it runs ig_publish.py / tiktok_publish.py / caption_reel.py.
       → http://127.0.0.1:8765 (the same host:port as TikTok's Desktop redirect
         URI, so "Connect TikTok" finishes inside the app at /callback/)
 
-Instagram: account, trial (manual / auto) or normal reel, Instagram music at
-the default track (≤ 8), feed on/off — uploads <name>.mp4.
+Instagram: account, trial (manual / auto) or normal reel, optional Instagram
+music at the default track (≤ 8, off by default), feed on/off — uploads <name>.mp4.
 TikTok (TikTok's posting-UX rules): creator nickname/avatar shown, privacy
 chosen by the user (no default), comment/duet/stitch toggles (greyed when the
 creator disabled them), commercial-content disclosure, the Music Usage
 Confirmation consent; Direct post (needs TikTok's app audit on a public
-account) or Draft — uploads <name>_tiktok.mp4.
+account) or Draft — uploads <name>_tiktok.mp4 if there is one, else <name>.mp4.
 Only listens on 127.0.0.1. Publishing still goes through the tools' own
 --yes, triggered only by the Publish button.
 """
@@ -92,7 +92,7 @@ def publish(body):
     if body["platform"] == "instagram":
         r = next(x for x in reels() if x["id"] == body["id"])
         args = ["--ig", body["account"], "publish", str(OUT / r["plain"]), "--yes"]
-        if body.get("music", True):
+        if body.get("music", False):
             args += ["--audio-id", "default"]
         if body.get("trial") in ("manual", "auto"):
             args += ["--trial", body["trial"]]

@@ -120,7 +120,7 @@
         <label><input type="radio" name="igType" value="auto"><div><b>Trial, auto-share</b><small>Instagram shares it with followers if it performs well</small></div></label>
         <label><input type="radio" name="igType" value="normal"><div><b>Regular reel</b><small>Posted to all followers</small></div></label>
       </div>
-      <div class="opt"><div>Background music<small>Instagram's track, level 8 — fills the silence only</small></div><label class="sw"><input type="checkbox" id="igMusic" checked><span></span></label></div>
+      <div class="opt"><div>Background music<small>Instagram's track, level 8 — fills the silence only</small></div><label class="sw"><input type="checkbox" id="igMusic"><span></span></label></div>
       <div class="opt" id="igFeedRow"><div>Also in the main feed<small>Regular reels only</small></div><label class="sw"><input type="checkbox" id="igFeed" checked><span></span></label></div>
     </div>
 
@@ -190,7 +190,7 @@ function showVideo() {
   if (!cur) return;
   const f = videoFor(cur);
   if ($("player").dataset.f !== f) { $("player").src = "/media/" + f; $("player").dataset.f = f; }
-  $("file").textContent = f.split("/").pop() + (platform === "instagram" ? " — Instagram adds its music at upload" : " — music baked in");
+  $("file").textContent = f.split("/").pop() + (platform === "instagram" ? ($("igMusic").checked ? " — Instagram adds its music at upload" : " — no music") : (f.endsWith("_tiktok.mp4") ? " — music baked in" : " — no music"));
 }
 function count() { const n = [...$("caption").value].length; $("count").textContent = `${n} / 2200`; }
 
