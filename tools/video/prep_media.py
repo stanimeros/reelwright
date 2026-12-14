@@ -41,12 +41,18 @@ PNG = {".png"}
 
 
 def source_fps(path):
-    """The video stream's average rate snapped to a whole number (59.94 → 60); 30 if unknown."""
-    num, _, den = probe(path, "stream=avg_frame_rate", "v:0").partition("/")
+    """The video stream's rate snapped to a whole number (59.94 → 60); 30 if unknown.
+    Counted as frames / stream duration: some iPhone clips carry a wrong avg_frame_rate
+    (IMG_1486, 2026-12-14: 2486 frames in 41.45 s but avg_frame_rate 28.69 → was prepped at 29)."""
+    vals = dict(zip(("avg", "dur", "n"), probe(path, "stream=avg_frame_rate,duration,nb_frames", "v:0").split(",")))
     try:
-        r = float(num) / float(den or 1)
-    except (ValueError, ZeroDivisionError):
-        return 30
+        r = float(vals["n"]) / float(vals["dur"])
+    except (KeyError, ValueError, ZeroDivisionError):
+        num, _, den = vals.get("avg", "0/1").partition("/")
+        try:
+            r = float(num) / float(den or 1)
+        except (ValueError, ZeroDivisionError):
+            return 30
     return round(r) if r > 0 else 30
 
 
