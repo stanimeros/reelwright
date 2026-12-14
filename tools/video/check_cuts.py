@@ -13,6 +13,8 @@ playback speed included):
              take is checked like a shot — speech must have decayed at `a`
              and must not have started at `b`
       end:   `to` must sit >= MIN_MARGIN after the voice has fully decayed
+             (`midEnd: true` on a shot = a deliberate cut inside continuous speech,
+             e.g. dropping the rest of a sentence: its end is reported, never fixed)
   * a composition file next to a takes.js is checked through that takes.js
 
 Usage:
@@ -133,11 +135,12 @@ def check_shots(path, text, ctx):
             label = src if n_parts == 1 else f"{src} [{i + 1}/{n_parts}]"
             what_from = "from" if i == 0 else "cut end"
             what_to = "to" if i == n_parts - 1 else "cut start"
-            edits += check_part(ctx, db, lv, label, p_from, p_to, speed, from_span, to_span, what_from, what_to)
+            mid_end = i == n_parts - 1 and re.search(r"\bmidEnd:\s*true", rest) is not None
+            edits += check_part(ctx, db, lv, label, p_from, p_to, speed, from_span, to_span, what_from, what_to, mid_end)
     return edits
 
 
-def check_part(ctx, db, lv, label, frm, to, speed, from_span, to_span, what_from="from", what_to="to"):
+def check_part(ctx, db, lv, label, frm, to, speed, from_span, to_span, what_from="from", what_to="to", mid_end=False):
     """One played stretch of a take: `frm` must sit before the voice onset,
     `to` after the voice has decayed (as played: frame rounding + speed)."""
     a = ctx.args
@@ -171,6 +174,9 @@ def check_part(ctx, db, lv, label, frm, to, speed, from_span, to_span, what_from
                 edits.append((*from_span, new))
         ctx.report(ok, label, msg)
 
+    if mid_end:
+        ctx.warn(label, f"end   {what_to}={fmt(to)} plays {eff_to:.3f}  midEnd: deliberate cut inside speech — not checked, listen to it")
+        return edits
     tail = A.speech_end_after(db, to, lv)
     margin = eff_to - tail
     ok = margin >= a.margin - 1e-9

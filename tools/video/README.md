@@ -45,7 +45,7 @@ alone don't show a blink, a bad frame or text off-screen.
 | tool | does | use |
 |---|---|---|
 | `make_takes.py` | `takes.js` (audio-measured `from`/`to` per code) + `subs/<CODE>.json` + `subs/index.js`; a keep.tsv row may carry a `<start>-<end>` range to take one line out of a continuous voice-over read; pauses ≥ 0.5 s inside a take become `cuts: [[a, b]]` (jump-cut, `buildTimeline` plays the parts back to back) | `--transcripts --keep --media --out <src comp dir> [--fixes fixes.json] [--cut-pauses 0.5] [--cut-pad 0.1] [--retime] [--force-subs]` |
-| `check_cuts.py` | verify every cut against the real voice (starts, ends, pause cuts in takes.js, frame rounding + speed); `--fix` moves bad ones; a take that starts on sound at 0 s can't be fixed — it says so (listen, drop it if the word is cut) | `<takes.js\|ReelVideo*.jsx> [--fix] [--all]` — run after ANY cut edit, must exit 0 |
+| `check_cuts.py` | verify every cut against the real voice (starts, ends, pause cuts in takes.js, frame rounding + speed); `--fix` moves bad ones; a take that starts on sound at 0 s can't be fixed — it says so (listen, drop it if the word is cut); `midEnd: true` on a take = deliberate cut inside a sentence (reported, not fixed) | `<takes.js\|ReelVideo*.jsx> [--fix] [--all]` — run after ANY cut edit, must exit 0 |
 
 ## Prepare media
 

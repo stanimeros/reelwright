@@ -220,6 +220,14 @@ def main():
             rest = old[code].group("rest") if code in old else ', subs: "' + code + '" '
             how = "timed"
         extras = re.sub(r'\s*,?\s*subs:\s*"[^"]*"', "", rest).strip().strip(",").strip()
+        if how == "timed":
+            # re-timed: a kept cut outside the new from/to would make a negative-length part
+            def _inside(m):
+                pairs = re.findall(r"\[\s*([\d.]+)\s*,\s*([\d.]+)\s*\]", m.group(1))
+                ok = [p for p in pairs if frm < float(p[0]) < float(p[1]) < to]
+                return "cuts: [" + ", ".join(f"[{p[0]}, {p[1]}]" for p in ok) + "]" if ok else ""
+            extras = re.sub(r"cuts:\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\s*\]", _inside, extras)
+            extras = re.sub(r"^\s*,\s*|\s*,\s*$", "", re.sub(r",\s*,", ",", extras)).strip()
         if a.cut_pauses > 0 and not re.search(r"\bcuts:", extras):
             cuts = A.pause_cuts(db, lv, a.cut_pauses, a.cut_pad, 0.15, t_from=frm, t_to=to)
             if cuts:
