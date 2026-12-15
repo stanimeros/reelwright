@@ -136,7 +136,7 @@ def has_mlx():
 
 
 def whisper_words(audio, model_name, lang, prompt=None, hotwords=None, vad=True, text_only=False, backend="auto",
-                  hallucination=True, greedy=False):
+                  hallucination=True):
     """Transcribe a 16 kHz array → ([{word, start, end, p}], text, language). Backend "mlx" (Apple GPU,
     mlx-whisper: large-v3 ≈ 4× faster than faster-whisper on the CPU, same text — measured 60 s of Greek in
     14.8 s vs 58 s) when installed, else faster-whisper on the CPU (which skips silence ≥ 1 s with its VAD).
@@ -154,8 +154,7 @@ def whisper_words(audio, model_name, lang, prompt=None, hotwords=None, vad=True,
         pr = " ".join(x for x in (prompt, hotwords) if x) or None
         r = mlx_whisper.transcribe(audio, path_or_hf_repo=MLX_REPOS.get(model_name, model_name), language=lang,
                                    word_timestamps=not text_only, initial_prompt=pr, condition_on_previous_text=False,
-                                   verbose=None, **({} if text_only or not hallucination else {"hallucination_silence_threshold": 1.0}),
-                                   **({"temperature": 0.0} if greedy else {}))
+                                   verbose=None, **({} if text_only or not hallucination else {"hallucination_silence_threshold": 1.0}))
         if text_only:
             return [], " ".join(sg["text"].strip() for sg in r["segments"]).strip(), r.get("language", lang)
         words = [{"word": w["word"].strip(), "start": round(w["start"], 3), "end": round(w["end"], 3),
@@ -178,28 +177,62 @@ def whisper_words(audio, model_name, lang, prompt=None, hotwords=None, vad=True,
     return words, " ".join(w["word"] for w in words), info.language
 
 
-def transcribe_slices(items, lang="el", hotwords=None, before=1.0, after=0.3, model="large-v3"):
-    """transcribe_slice for many ranges: [(audio, a, b)] → [words] per range, one whisper call each (the model
-    stays loaded: ~5 s per take on the GPU). Context: 1 s BEFORE the range (with 0.3 s whisper dropped a take's
-    first word after a cut — «Δηλαδή», «Οπότε»), only 0.3 s after (a trailing second of quiet made it invent
-    «σας ευχαριστούμε»). Only words inside the range are kept; hallucination phrases are dropped.
-    Tried and rejected (20261215): gluing all ranges into ONE call — 30 s faster, but a hallucination in one
-    silent gap swallowed neighbouring takes («Υπότιτλοι AUTHORWAVE», a take with no words)."""
+SLICE_TRIES = ({"hallucination": True, "hot": True}, {"hallucination": False, "hot": True},
+               {"hallucination": False, "hot": False})
+
+
+def transcribe_slices(items, lang="el", hotwords=None, pad=0.3, model="large-v3"):
+    """transcribe_slice for many ranges: [(audio, a, b, ref_words)] → [words] per range (ref_words =
+    transcripts.json words of the long transcript inside the range), one whisper call each
+    (model loaded once, ~5–10 s per take on the GPU, random seed fixed → the same result every run).
+    Self-checked: whisper on short slices is unstable — on the 20261215 vlog every single setting broke some
+    take (an empty take, the hotwords copied instead of the speech, half a take skipped, «σας ευχαριστούμε»
+    invented). So each result is compared with ref_words (the long transcript's words for that range): unless
+    ≥ 80 % of the reference was heard and ≥ 60 % of what was heard is in it, the next setting in SLICE_TRIES is
+    tried; the best result is kept — and if none heard most of the take, the long transcript's words are used. Only words
+    inside the range are kept; hesitation/hallucination phrases never reach the subtitles."""
+    import difflib
+    import numpy as np
     out = []
-    for audio, a, b in items:
-        ws = []
-        for pre in (before, 0.3):  # deterministic (temperature 0); an empty result on speech → retry once
-            t0 = max(0.0, a - pre)
-            seg = audio[int(t0 * A.SR): int((b + after) * A.SR)]
-            words, _, _ = whisper_words(seg, model, lang, prompt=T.FILLER_PROMPT, hotwords=hotwords, vad=False,
-                                        hallucination=False, greedy=True)
+    for audio, a, b, ref in items:
+        refn = [T.norm(w["w"]) for w in ref if T.norm(w["w"]) and not T.is_filler(w["w"])]
+        best, best_r = [], -1.0
+        for tr in SLICE_TRIES:
+            try:
+                import mlx.core as mx
+                mx.random.seed(0)
+            except ImportError:
+                pass
+            t0 = max(0.0, a - pad)
+            seg = audio[int(t0 * A.SR): int((b + pad) * A.SR)]
+            words, _, _ = whisper_words(seg, model, lang, prompt=T.FILLER_PROMPT, hotwords=hotwords if tr["hot"] else None,
+                                        vad=False, hallucination=tr["hallucination"])
             ws = [{**w, "start": round(w["start"] + t0, 3), "end": round(w["end"] + t0, 3)} for w in drop_hallucinations(words)]
             ws = [w for w in ws if a - 0.15 <= (w["start"] + w["end"]) / 2 <= b + 0.1]
-            if ws:
+            got = [T.norm(w["word"]) for w in ws if T.norm(w["word"]) and not T.is_filler(w["word"])]
+            if refn:  # recall: how much of the reference was heard (a skipped half-take fails); precision: no inventions
+                same = sum(m.size for m in difflib.SequenceMatcher(None, got, refn).get_matching_blocks())
+                rec, prec = same / len(refn), (same / len(got) if got else 0.0)
+            else:
+                rec = prec = 1.0 if got else 0.0
+            r = min(rec, prec + 0.2)
+            if r > best_r:
+                best, best_r = ws, r
+            if rec >= 0.8 and prec >= 0.6:
                 break
-        if lang == "el" and ws:
-            ws = align(audio, ws)
-        out.append([word_json(w) for w in ws])
+        if refn and best_r < 0.6:
+            # no setting heard most of the take (whisper on GPU is order-sensitive — 20261215 P2, a take that
+            # starts mid-sentence, came back as its second half): the long transcript's words for the range
+            out.append([dict(w) for w in ref])
+            continue
+        if lang == "el" and best:
+            # align on the take ONLY (silence outside it): given the neighbouring speech, the aligner slid
+            # «Δηλαδή αν έχει…» back onto the «…ύψος» before a take that starts mid-sentence (20261215 P2)
+            i0, i1 = int(max(0.0, a - 0.02) * A.SR), int((b + 0.02) * A.SR)
+            only = np.zeros_like(audio)
+            only[i0:i1] = audio[i0:i1]
+            best = align(only, best)
+        out.append([word_json(w) for w in best])
     return out
 
 

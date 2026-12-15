@@ -1,55 +1,30 @@
 #!/usr/bin/env python3
 """
-make_takes.py — build a composition's take list + per-take subtitles from the
-kept takes: writes takes.js, subs/<CODE>.json and subs/index.js.
+make_takes.py — a reel's takes: takes.js (from/to/cuts per code) + subs/<CODE>.json + subs/index.js.
 
-  tools/video/make_takes.py --transcripts <transcripts.json> --keep <keep.tsv> \
-      --media <public/<client>/clips/<CLIP>/media> --out <src/.../reel/<CLIP>> \
-      [--fixes fixes.json] [--retime] [--force-subs]
+  tools/video/make_takes.py --transcripts <clip>/transcripts.json --keep <clip>/keep.tsv \
+      --media <clip>/media --out <src/.../reel/<CLIP>> [--fixes fixes.json] [--flaws flaws.json] \
+      [--hotwords "brand.com"] [--retime] [--force-subs]
 
-keep.tsv rows: "<CODE>\t<take stem>[\t<start>-<end>]". The optional range (source
-seconds, e.g. from the transcript's word times; a word is in it by its middle) takes one line out of a longer
-recording — a continuous voice-over read top to bottom, several lines per
-file: only words inside the range are used and onset / decay are measured
-inside it (the decay never runs into the next word).
+keep.tsv rows: "<CODE>\t<take stem>[\t<start>-<end>]". The range is the EDITORIAL decision (pick it from the
+aligned transcript); make_takes only snaps its edges to the sound — words never decide edges (whisper's and
+even aligned times are unreliable exactly around stumbles):
+  start in quiet → the voice onset − 0.15 s       start inside speech → the dip between two words, midStart
+  end in quiet   → the voice decay + 0.22 s       end inside speech   → the dip between two words, midEnd
+  (no range: the whole take, first word's onset to last word's decay)
+  cuts  = pauses ≥ 0.6 s inside the take, keeping 0.2 s of each on both sides (a cut < 0.45 s is skipped)
+  --flaws (find_flaws.py): fix=cut entries — at the take's start they move `from`, at its end `to`, inside a
+          held vowel they go to `trims` (played like cuts, never moved by check_cuts), else to `cuts`
+Subtitles come from each take's OWN audio: whisper large-v3 on the played range + forced alignment
+(transcribe.transcribe_slices, cached in <clip>/slices.json) — a long transcript drops repeated words and
+misplaces words by up to a second. Phrase chunks of ≤ 3 words that never cross a cut; hesitations are
+never subtitled; --fixes spelling corrections applied.
 
-Per take (code from keep.tsv, media file "<CODE>_<stem>.mov" in --media):
-  from = voice onset measured from the audio (soft σ/φ/θ onsets included) - --lead
-  to   = where the last word's sound has fully decayed (not whisper's word end,
-         which lands 0.1-0.2 s early) + --pad, clear of any following sound
-  subs = whisper words in --chunk-word chunks, first word snapped to the onset,
-         spelling fixes applied, "?" → ";" for Greek (--lang el)
+Re-runs keep what was hand-tuned (from/to, pos, zoom, cuts…) unless --retime; subs are rewritten when a
+take's flaw cuts change or with --force-subs. Then: tools/video/check_cuts.py <out>/takes.js --fix
 
-  cuts = jump cuts over the pauses inside the take (--cut-pauses): every pause
-         between words >= --cut-pauses s (measured from the audio, like
-         find_pauses.py) is cut, keeping --cut-pad s of it on both sides, so
-         two lines read in one take play as one breath, not a 1 s gap.
-         The timeline (src/kit buildTimeline) plays the parts back to back.
-
-A range whose first or last word touches its neighbour (no pause, e.g. «…ύψος. Δηλαδή…») starts/ends in
-the dip between the two words (_audio.word_dip) — marked `midStart: true` / `midEnd: true`, which
-check_cuts.py then reports but never moves (listen to them).
-
-takes.js entry:  CODE: { src: "<CODE>_<stem>", from: X, to: Y, subs: "CODE"[, cuts: [[a, b], ...]] }, // text
-Re-running keeps what you hand-tuned: existing entries keep from/to and extra
-props (pos, zoom, speed, volume, cuts, ...) unless --retime (a kept entry
-without `cuts:` gets them added; write `cuts: []` to keep every pause); existing subs/<CODE>.json
-are left alone unless --force-subs. Always verify afterwards with
-  tools/video/check_cuts.py <out>/takes.js
-
-Subtitles come from each take's OWN audio: whisper on the played range alone + forced alignment
-(transcribe.transcribe_slice; cached in <clip>/slices.json) — a long transcript drops repeated words and
-misplaces words by up to a second. --no-slice-subs = the long transcript's words.
-
---flaws flaws.json (find_flaws.py): every fix="cut" range of a take is applied — at the take's start it moves
-`from`, at its end `to`, otherwise it joins `cuts` — and the subtitles of those takes are rewritten without
-the removed words. Hesitations («εεε», «ε,») are never subtitled and never open/close a take.
-
---fixes JSON: {"wrong": "right", ...} applied to every take, or
-{"*": {...}, "<CODE>": {...}} for per-take fixes. Keys match whole words
-(case-insensitive, punctuation kept from the original); a key or value with
-spaces merges/splits words ("stanimeros .com": "stanimeros.com",
-"χάνεσαι": "χάνεις σε"), timing is split/merged accordingly.
+--fixes JSON: {"wrong": "right", ...} for every take, or {"*": {...}, "<CODE>": {...}}. Keys match whole
+words (case-insensitive); a key/value with spaces merges/splits words («stanimeros .com» → «stanimeros.com»).
 """
 import argparse
 import sys
@@ -399,7 +374,11 @@ def main():
             for j in todo:
                 if j["media"] not in audio_cache:  # one decode per source file, not one per take
                     audio_cache[j["media"]] = A.load_audio(j["media"])
-            got = TR.transcribe_slices([(audio_cache[j["media"]], j["frm"], j["to"]) for j in todo], a.lang, a.hotwords)
+            # reference for the self-check: the long transcript's words inside the played range
+            refs = [[w for w in by_stem.get(j["media"].stem, {}).get("words", []) if j["frm"] <= (w["s"] + w["e"]) / 2 <= j["to"]]
+                    for j in todo]
+            got = TR.transcribe_slices([(audio_cache[j["media"]], j["frm"], j["to"], r) for j, r in zip(todo, refs)],
+                                       a.lang, a.hotwords)
             for j, ws in zip(todo, got):
                 slices[f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}"] = ws
             slices_path.write_text(json.dumps(slices, ensure_ascii=False, indent=1), encoding="utf-8")
