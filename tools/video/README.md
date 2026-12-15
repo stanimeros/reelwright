@@ -91,6 +91,12 @@ in `src/<client>/widgets/`.
 |---|---|---|
 | `caption_reel.py` | post caption by the agent CLI (`claude -p`) from the reel's own subtitles (version codes → `subs/*.json`), in the style of the client's other `caption.txt` files + briefs; you paste it when you post | `<reel folder> [--note …] [--write]` |
 
+## Housekeeping
+
+| tool | does | use |
+|---|---|---|
+| `clean_old.py` | delete footage (`public/<client>/clips/<name>`) and renders (`out/<client>/<kind>/<name>`) of reels older than N days, always keeping the last K projects; folders with the same date prefix are one project. Code, briefs, screens and `public/library` stay, so old looks remain reusable. Run every few months | `[--days 60] [--keep 10] [--yes]` (dry run without `--yes`) |
+
 ## Shared helpers (not run directly)
 
 `_venv.py` (re-exec under venv) · `_text.py` (filler words, whisper filler prompt, `norm`) · `_align.py` (forced alignment of words to the sound — Greek wav2vec2 CTC; `hear()` = the fast ear for `check_cuts --listen`) · `_audio.py`
