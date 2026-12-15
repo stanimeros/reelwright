@@ -16,9 +16,8 @@ Every reel is a Remotion composition (1080×1920, at the footage's frame rate �
 the original is 60; user's rule 2026-12-07: keep the original's fps) under
 `src/<client>/compositions/reel/<CLIP>/`, footage under
 `public/<client>/clips/<CLIP>/` (gitignored, not backed up by git), output
-`out/<client>/reel/<CLIP>/` (one folder per reel/combo: `<name>.mp4` (no music) +
-`<name>_tiktok.mp4` (quiet CC0 bed) from `render.py --both`, `caption.txt`, check
-sheets, `published.json`). `<CLIP>` is the date only (`20261017`).
+`out/<client>/reel/<CLIP>/` (one folder per reel/combo: `<name>.mp4` from `render.py`,
+`caption.txt`, check sheets). `<CLIP>` is the date only (`20261017`).
 Build it from the single-purpose tools in `tools/video/` (full table:
 `tools/video/README.md`; every tool has `--help`) and the Remotion kit in
 `src/kit/`. There are no pipelines — compose the tools the idea needs, in any
@@ -37,7 +36,6 @@ venv is broken (moved repo, missing module) run `bash tools/video/setup_env.sh` 
 | **hear** exact words for subtitles | `transcribe.py <files> --out …` (deep, word timestamps) or `--subs-out` |
 | **hear** pauses / dead air | `find_pauses.py <media>` |
 | **hear** the music: tempo, beats, drop | `music_beats.py <audio> --fps 30 --json beats.json` |
-| **pick** ad music (CC0 only) | `public/library/music/index.md` (style / energy / BPM in every file name) → `render.py --music <file>`; more: `cc0_music.py library` / `search` / `get` |
 | **map** takes to a script, keep the last good one | `select_takes.py` → user review → `apply_takes.py` |
 | **cut** without clipping a syllable | `make_takes.py` (audio-measured in/out) + `check_cuts.py --fix` (always) |
 | **remove bad moments** in long/free-talk footage (εεε, restarts, «λοιπόν» openers, stray sounds; drawn-out words, face out of frame, blur, jolts to review) | `find_flaws.py --takes takes.js --transcripts … --sheet <dir>` → open the sheet, judge the `review` rows → `make_takes.py … --flaws flaws.json` → `check_cuts.py --fix` → `check_cuts.py --listen` (the ear: every played edge must sound right; a fail can also be a transcript error — look before moving a cut). Prefer ONE continuous passage per idea over stitched pieces; leave air at every cut: `check_cuts.py --breathe 0.3 --fix` (≈0.4–0.6 s between lines, through true quiet only), then `check_cuts.py --fix`. Vlogs: plain cuts, no punch/shine/slide (`look.cutawayIn: "cut"`, `punch: 1`) |
@@ -56,11 +54,8 @@ venv is broken (moved repo, missing module) run `bash tools/video/setup_env.sh` 
 | **assemble** shots, subtitles, text, SFX, music, layout | `src/kit/` (`buildTimeline`, `ShotTrack`, `ShotSubtitles`, `PopIn`, `AccentText`, `Sfx`, `Music`, `Split`, `beatPulse` …) |
 | **check** the Studio preview doesn't crash (after a Remotion upgrade / kit change) | `check_studio.py <comp-id>…` (Studio running; plays each in headless Chrome, reports page errors) |
 | **check** layout before rendering | stills → `check_export.py <dir of stills>` (text in IG/TikTok/Meta UI zones) |
-| **export** (only when asked) | organic: `render.py --comp <id> --both` · Meta ad: `render.py --comp <id> --music <CC0 file>` (bed in `<name>.mp4`) · any mp4: `add_music.py <mp4> --track …` |
-| **publish to Instagram** (caption, Instagram music, trial reel, stats) | `ig_publish.py whoami / audio / preview / publish … --yes / stats` — confirm with the user before every `--yes` |
-| **publish from a UI** (pick reel, caption via the agent, Instagram/TikTok options) | `publish_ui.py` → http://127.0.0.1:8765 |
-| **write a caption** | `caption_reel.py <reel folder> --ig <account> [--write]` |
-| **publish to TikTok** (to drafts now; direct with caption once the app is audited) | `tiktok_publish.py draft <reel folder> --copy-caption --yes` / `direct …` |
+| **export** (only when asked) | `render.py --comp <id>` → `<name>.mp4`, exactly what the composition plays (posting and in-app music: the user, by hand) |
+| **write a caption** | `caption_reel.py <reel folder> [--write]` |
 | **register** a composition | `register_composition.py` |
 
 Missing a capability, or did something by hand that a future reel will need
@@ -263,13 +258,11 @@ audio, layout) plus the client's `widgets/Brand.jsx` pieces, export `<Name>_DURA
 `register_composition.py`, stills for a layout check. See the
 `remotion-best-practices` skill for Remotion APIs.
 
-When the user asks for a render: `tools/video/render.py --comp <id> --both` — the standard export:
-`<name>.mp4` (no music) + `<name>_tiktok.mp4` with the client's default CC0 bed from
-`public/library/music/defaults.json`, 22 LU under the voice. Write the post's `caption.txt` into the
-same folder (`caption_reel.py <folder> --ig <account> --write`). `--preview` = quick half-res check.
-A Meta ad: `render.py --comp <id> --music <CC0 file> [--music-start <s>]` — one `<name>.mp4` with the bed.
-Music is added after the render, never by the composition — the kit's `Music` is for montages where
-the song *is* the edit (recipe E).
+When the user asks for a render: `tools/video/render.py --comp <id>` → `out/<client>/reel/<name>/<name>.mp4`,
+exactly what the composition plays. Write the post's `caption.txt` into the same folder
+(`caption_reel.py <folder> --write`) when asked. `--preview` = quick half-res check.
+No music is added by the tools: the user posts by hand and adds music in the apps. A composition
+carries a song only when the song *is* the edit (recipe E montage, a meme remake on its beat — kit `Music`).
 
 ## 4. Rules
 
@@ -281,20 +274,9 @@ the song *is* the edit (recipe E).
   so a deleted take is gone for good. Rejects go to `raw/_rejected/`.
 - **Don't render unless asked** — the user previews in Studio. Stills
   (`npx remotion still`, `render_frames.py`) for your own layout checks are fine; look at them.
-- **Music (user's rule): it only fills the silence — never above Instagram level 8.**
-  **Preferred (user, 2026-11-13) — one baked mix for both platforms:** search Instagram's library
-  (`ig_publish.py --ig <acct> audio "<mood>"`), download candidates (`--get N`; must be the full
-  track, not a 30 s store preview), make preview mixes of the reel at level 8
-  (`ig_publish.py preview <name>.mp4 --audio-id ID --audio-volume 8` → `<name>_ig-<ID>.mp4`), let
-  the user listen and pick, save the pick as `<name>_music.mp4` and post THAT file to Instagram
-  (no `--audio-id`) and TikTok (`tiktok_publish.py draft|direct <name>_music.mp4`). Verified
-  2026-11-13: both platforms kept the music; Instagram's `--audio-id` had gone out
-  silent on a regular reel. If TikTok ever mutes such a mix, fall back to the CC0 bed.
-  Fallback (no downloadable track): `render.py --both` → `<name>.mp4` + `ig_publish.py --audio-id`
-  (≤ 8 enforced) for Instagram, `<name>_tiktok.mp4` (CC0 bed, 22 LU under the voice) for TikTok.
-  CC0 beds: `public/library/music/`, `cc0_music.py`; pick the bed per client (`defaults.json`). Never bake store/iTunes previews or artist tracks from outside Instagram's library
-  (TikTok muted a reel with one). The user doesn't want TikTok's own sounds. Confirm with the
-  user before every publish `--yes`.
+- **Music: none by default.** Reels are exported without music; the user posts them by hand and adds
+  music in Instagram/TikTok. Only a montage / meme whose cuts follow a song bakes that song in (kit
+  `Music`), and only when the user hands it over or asks for it. Never post or upload anything.
 - **iPhone footage is HLG/Dolby Vision HDR** → always `prep_media.py` before
   Remotion uses it (else washed-out colors and black flashes at cuts). Every
   `<Sequence>` of video gets `premountFor`, media gets `pauseWhenBuffering` —

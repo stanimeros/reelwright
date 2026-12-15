@@ -18,7 +18,8 @@ playback speed included):
              `midStart: true` = the same for a start in the dip between two touching words)
   * words: with a forced-aligned transcripts.json (transcribe.py) next to the media folder, no edge — not
       even a deliberate midStart/midEnd one — may fall inside a word (20261215: «drone», «είναι», «ύψος»)
-  * --listen: LISTENS to the start and end of every played part, as cut (Greek CTC model, ~50 ms per edge),
+  * listening (automatic with a forced-aligned transcript): the start and end of every played part, as cut
+      (Greek CTC model, ~50 ms per edge),
       and the words it hears must match the take's words — a missing last word or a fragment before the
       first one fails (the check that matches what the user hears)
   * a composition file next to a takes.js is checked through that takes.js
@@ -27,10 +28,10 @@ Usage:
   tools/video/check_cuts.py <file.jsx|takes.js> [...]          # report, exit 1 if any cut clips speech
   tools/video/check_cuts.py <file> --fix                       # rewrite clipped from/to/cuts in place
   tools/video/check_cuts.py <file> --all                       # also check shots without `subs:`
-  tools/video/check_cuts.py <file> --breathe 0.3 --fix         # leave ~0.3 s of air at every edge first
-                                    (outward into silence only; pauses shorter than 2×air play uncut)
-Options: --speed S (default: shot speed, else TALK_SPEED found next to the
-file, else 1.0), --fps (default: `export const FPS` in the file, else 30), --margin 0.06, --pad 0.08
+  (--fix first gives every edge ~0.3 s of air — outward through true quiet only; pauses shorter than
+   that play uncut — then moves what clips)
+Speed: a shot's `speed:`, else TALK_SPEED found next to the file, else 1.0. fps: `export const FPS` in the
+takes.js, else 30. A cut must clear the voice by 0.06 s; a fix leaves 0.08 s.
 """
 import argparse
 import math
@@ -230,7 +231,7 @@ def check_shots(path, text, ctx):
                 for t, what in ((p_from, what_from), (p_to, what_to)):
                     if ws + 0.1 < t < we - 0.1:  # aligned word cores are ±0.1 s: a hint, --listen decides
                         ctx.warn(label, f"{what}={fmt(t)} may split «{w}» (aligned {ws:.2f}–{we:.2f}) — check with --listen")
-            if a.listen:
+            if ctx.words(clip):  # forced-aligned transcript → listen to the edges (the check that matches the ear)
                 listen_part(ctx, clip, label, p_from, p_to, sub_words(path, rest))
     return edits
 
@@ -404,30 +405,28 @@ def check_file(path, ctx):
     return []
 
 
+MARGIN, PAD, AIR = 0.06, 0.08, 0.3  # min clearance cut↔voice · clearance a fix leaves · air --fix gives every edge
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+", type=Path)
-    p.add_argument("--fix", action="store_true", help="rewrite clipped boundaries in place")
+    p.add_argument("--fix", action="store_true", help="give every edge ~0.3 s of air, then move clipped boundaries")
     p.add_argument("--all", action="store_true", help="also check shots without subs: (b-roll with audio)")
-    p.add_argument("--speed", type=float, default=None, help="default playback speed for shots without speed:")
-    p.add_argument("--fps", type=int, default=None, help="composition fps (default: FPS exported by the takes.js, else 30)")
-    p.add_argument("--margin", type=float, default=0.06, help="min clearance between cut and voice (s)")
-    p.add_argument("--pad", type=float, default=0.08, help="clearance --fix leaves (s)")
-    p.add_argument("--listen", action="store_true",
-                   help="listen to the first/last 1.2 s of every played part (Greek CTC ear) and compare with the words")
-    p.add_argument("--breathe", type=float, default=0.0,
-                   help="first move every take/pause-cut edge outward into silence, up to this much air (s), e.g. 0.3")
     args = p.parse_args()
+    args.margin, args.pad, args.speed, args.fps = MARGIN, PAD, None, None
     ctx = Ctx(args)
-    if args.breathe > 0:
-        for f in args.files:
-            f = f if f.is_absolute() else (Path.cwd() / f)
-            breathe_file(f.resolve() if f.name == "takes.js" or "const MEDIA" in f.read_text(encoding="utf-8") else (f.parent / "takes.js"), args.breathe)
+    files = []
     for f in args.files:
-        f = f if f.is_absolute() else (Path.cwd() / f)
+        f = (f if f.is_absolute() else (Path.cwd() / f)).resolve()
         if not f.exists():
             sys.exit(f"error: {f} not found")
-        check_file(f.resolve(), ctx)
+        files.append(f)
+    if args.fix:  # the pause between lines first (through true quiet only), then the clipping fixes
+        for f in files:
+            breathe_file(f if "const MEDIA" in f.read_text(encoding="utf-8") else f.parent / "takes.js", AIR)
+    for f in files:
+        check_file(f, ctx)
     print(f"{ctx.checked} boundary check(s), {ctx.failed} clip speech" + (f", {ctx.warned} skipped" if ctx.warned else ""))
     if ctx.failed and not args.fix:
         print("rerun with --fix to move the clipped boundaries")

@@ -5,20 +5,20 @@
 reelwright is a toolbox and a set of Remotion building blocks that let a coding agent (Claude
 Code, Cursor, …) edit short-form vertical video the way a human editor would: find the best take
 of every line, cut without clipping a syllable, add word-timed subtitles, zooms, graphics and
-sound effects, check the export against each platform's UI, and publish.
+sound effects, and check the export against each platform's UI — you post it yourself.
 
 You film. The agent edits. You preview in Remotion Studio and say "render it".
 
 ```
 ~/Downloads/IMG_*.MOV ──► agent + tools/video ──► src/<client>/…/ReelVideo_<date>.jsx ──► Studio preview ──► render.py
-                           (transcribe, pick takes,     (Remotion composition built               (your notes)      <name>.mp4 + _tiktok.mp4
+                           (transcribe, pick takes,     (Remotion composition built               (your notes)      <name>.mp4
                             cut, grade, subtitles)        from src/kit)
 ```
 
 ## Why it's different
 
 - **Tools, not a pipeline.** ~30 small CLI tools (`see / listen / map / cut / prepare / assemble /
-  finish / publish`), each with `--help`. The agent composes what the reel needs: a talking clip,
+  finish`), each with `--help`. The agent composes what the reel needs: a talking clip,
   a scripted multi-take reel, a vlog, a pure motion-graphics promo or a music montage.
 - **Cuts that never clip a word.** Cut points come from the measured voice envelope, not Whisper
   timestamps (which end 0.1–0.5 s early). `check_cuts.py` simulates the composition's frame
@@ -52,7 +52,7 @@ script.txt."* The agent follows `.agents/skills/video/SKILL.md` (Claude Code loa
 Render when you're happy:
 
 ```bash
-tools/video/render.py --comp myclient-reel-20261019 --both   # <name>.mp4 + <name>_tiktok.mp4
+tools/video/render.py --comp myclient-reel-20261019   # out/myclient/reel/20261019/20261019.mp4
 ```
 
 ## What's inside
@@ -63,7 +63,7 @@ tools/video/render.py --comp myclient-reel-20261019 --both   # <name>.mp4 + <nam
 | `src/kit/` | Remotion building blocks — list in [`src/kit/index.jsx`](src/kit/index.jsx) |
 | `.agents/skills/video/` | the agent's playbook: tool per need, recipes per format, rules |
 | `src/example/` | an example client (look + a demo reel that runs without footage) |
-| `public/library/` | shared CC0 sounds, OFL fonts, CC0 music index |
+| `public/library/` | shared CC0 sounds, OFL fonts, logos |
 
 A few highlights from the toolbox:
 
@@ -78,7 +78,6 @@ A few highlights from the toolbox:
 | `capture_app.py` | logged-in, phone-sized screenshots of a web app (Playwright) |
 | `voiceover.py` | ElevenLabs voice-over with a script linter and word-timed subtitles |
 | `render.py` / `check_export.py` | render, normalize to −14 LUFS, platform safe-zone QA |
-| `ig_publish.py` / `tiktok_publish.py` / `publish_ui.py` | publish via the official APIs or a local UI |
 
 ## Your clients
 

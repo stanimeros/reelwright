@@ -77,26 +77,19 @@ in `src/<client>/widgets/`.
 | tool | does | use |
 |---|---|---|
 | `register_composition.py` | add a `<Composition>` to `src/<client>/Root.jsx` (the client's own registry, created if missing; `src/index.jsx` collects every client's `Root.jsx`, no duplicates) | `--client --id --export --import` |
-| `cc0_music.py` | grow the shared CC0 / public-domain music library `public/library/music/` from Wikimedia Commons (license re-checked; files named `<style>__<energy>__<bpm>bpm__<artist-title>.mp3`; `index.md`/`index.json` with sources). For baked beds (`render.py --both`, `add_music.py`) and montage songs (kit `Music`) | `search "chill hip hop" [--artist]` · `get "<File:…>"` · `library [--artist …]` |
 
 ## Finish / export
 
 | tool | does | use |
 |---|---|---|
 | `lock_sources.py` | make `src/` read-only so Remotion Studio can't save timeline/canvas drags into the code (it once wrote `from={82} hidden` into a reel); agents `unlock`, edit, `lock` | `lock\|unlock\|status [paths…]` (default `src/`) |
-| `render.py` | mp4 render (only when the user asks); then normalizes loudness to −14 LUFS and runs `check_export.py` — read its WARNs. `--both` = the standard export into `out/<client>/reel/<name>/`: `<name>.mp4` (no music, for Instagram) + `<name>_tiktok.mp4` (CC0 bed baked in by `add_music.py`, 22 LU under the voice; track = `--music`, else the client's default in `public/library/music/defaults.json`). Ads (Meta): `--music <track>` alone bakes the bed into `<name>.mp4` (18 LU under). Compositions never carry the bed | `--comp <id> [--both] [--music <library file\|default>] [--music-start drop\|<s>] [--music-under N] [--preview] [--platform meta] [--no-loudnorm] [--no-check] [--dry-run]` |
-| `add_music.py` | bake a library track into any finished mp4: gained to N LU under the voice, ducked while speaking, faded, −14 LUFS, video copied (no re-render); prints the track's license | `<video.mp4> --track <library file> [--start 0\|drop] [--under 18] [--duck 6] [--out]` |
+| `render.py` | mp4 render (only when the user asks) into `out/<client>/reel/<name>/<name>.mp4` — exactly what the composition plays (no music unless the composition has it, e.g. a montage's song; in-app music and posting are done by hand); then normalizes loudness to −14 LUFS (skipped for silent reels) and runs `check_export.py` — read its WARNs | `--comp <id> [--preview] [--scale f] [--props json] [--platform ig\|tiktok\|meta\|all] [--no-loudnorm] [--no-check] [--dry-run]` |
 
-## Publish (Instagram, TikTok)
+## Caption
 
 | tool | does | use |
 |---|---|---|
-| `ig_publish.py` | Instagram API (Facebook Login): search Instagram's API-cleared music (`audio`, `--get N` downloads it to listen), local `preview` mix, `publish` a LOCAL mp4 (resumable upload) with caption, Instagram audio + volumes, trial reel (`--trial manual\|auto`), feed on/off — only with `--yes`; `stats` of everything it published; `whoami` checks token scopes / accounts / daily quota. Token: `META_ACCESS_TOKEN` (+ `IG_USER_ID`) in env / repo `.env` / `$META_ENV_FILE` | `whoami` · `audio "chill" [--get 2]` · `preview <mp4> --audio-id ID` · `publish <mp4> --caption-file c.txt [--audio-id ID --audio-volume 15] [--trial manual] --yes` · `stats` |
-| `tiktok_publish.py` | TikTok Content Posting API: `direct` posts the reel folder's `_tiktok.mp4` with `caption.txt` (needs TikTok's app audit when the TikTok account is public — an unaudited app can only post to private accounts; until then use `draft`), `draft` sends it to the TikTok inbox (video drafts take no caption — `--copy-caption`). OAuth once: `login` opens the browser and catches the local 127.0.0.1 redirect (TikTok's desktop PKCE = hex SHA-256), tokens in `.auth/tiktok.json`, auto-refresh | `login` · `whoami` · `direct <reel folder> [--privacy auto] --yes` · `draft <reel folder> [--copy-caption] --yes` · `status <id>` |
-| `publish_ui.py` | local publishing app (http://127.0.0.1:8765): reel list from `out/` with preview, caption editor + “Generate” (agent), Instagram (account, trial/regular, music ≤ 8) or TikTok (creator info, privacy, comment/duet/stitch, commercial disclosure, Music Usage consent; direct or draft) → runs the CLI tools. Also the TikTok OAuth redirect target | `tools/video/publish_ui.py [--port 8765]` |
-| `caption_reel.py` | post caption by the agent CLI (`claude -p`) from the reel's own subtitles (version codes → `subs/*.json`), in the style of the account's real recent reel captions (`--ig`, skips posts made by these tools) | `<reel folder> --ig <account> [--note …] [--write]` |
-
-Music per reel (only to fill the silence, ≤ level 8): Instagram = `<name>.mp4` + Instagram's track attached by `ig_publish.py`; TikTok = `<name>_tiktok.mp4` (quiet CC0 bed baked in). Never attach Instagram audio to a file that already has a bed.
+| `caption_reel.py` | post caption by the agent CLI (`claude -p`) from the reel's own subtitles (version codes → `subs/*.json`), in the style of the client's other `caption.txt` files + briefs; you paste it when you post | `<reel folder> [--note …] [--write]` |
 
 ## Shared helpers (not run directly)
 

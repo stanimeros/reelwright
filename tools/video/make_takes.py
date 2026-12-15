@@ -8,7 +8,7 @@ kept takes: writes takes.js, subs/<CODE>.json and subs/index.js.
       [--fixes fixes.json] [--retime] [--force-subs]
 
 keep.tsv rows: "<CODE>\t<take stem>[\t<start>-<end>]". The optional range (source
-seconds, e.g. from the transcript's word times) takes one line out of a longer
+seconds, e.g. from the transcript's word times; a word is in it by its middle) takes one line out of a longer
 recording — a continuous voice-over read top to bottom, several lines per
 file: only words inside the range are used and onset / decay are measured
 inside it (the decay never runs into the next word).
@@ -65,6 +65,11 @@ import _audio as A  # noqa: E402
 import _text as T  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
+# timing defaults (user, 2026-12-15: "give some breath from cut to cut"; vlog 20261215)
+LEAD, PAD = 0.15, 0.22          # s kept before the voice onset / after it has decayed
+CUT_PAUSES, CUT_PAD = 0.6, 0.2  # pauses ≥ 0.6 s inside a take are cut, keeping 0.2 s of them on each side;
+                                # a cut that would remove < 0.45 s is skipped (a visible jump for nothing)
+CHUNK = 3                       # max words per subtitle chunk
 ENTRY_RE = re.compile(r'^\s*"?(?P<code>[\w-]+)"?:\s*\{\s*src:\s*"(?P<src>[^"]+)",\s*from:\s*(?P<from>[\d.]+),\s*to:\s*(?P<to>[\d.]+)(?P<rest>[^}]*)\}', re.M)
 PUNCT_RE = re.compile(r"^(.*?)([.,;:!?…]*)$", re.S)
 IDENT_RE = re.compile(r"^[A-Za-z_$][\w$]*$")
@@ -99,6 +104,32 @@ def apply_fixes(words, fixes):
             out.append(dict(words[i]))
             i += 1
     return out
+
+
+def snap_range(db, lv, a, b):
+    """A take's edges from its keep.tsv range, snapped to the SOUND (the range is the editorial decision; words
+    don't decide edges — whisper's and even aligned times are unreliable exactly around stumbles):
+      start in quiet → the next voice onset − LEAD (never before the previous voice has decayed)
+      start in voice → the nearest dip between two words (±0.15 s, _audio.word_dip) → midStart
+      end in quiet   → where the last voice before it decays + PAD (never into the next voice)
+      end in voice   → the nearest dip → midEnd
+    → (from, to, mid_start, mid_end)."""
+    def voiced(t):
+        i = int(round(t / A.HOP))
+        return 0 <= i < len(db) and db[max(0, i - 2): i + 3].max() >= lv.voice
+    if voiced(a):
+        dip = A.word_dip(db, a)
+        frm, ms = (dip, True) if dip is not None else (a, True)
+    else:
+        on = A.speech_onset(db, lv, t_from=a, t_to=b)
+        frm, ms = (A.cut_before(db, lv, on, LEAD) if on is not None else a), False
+    if voiced(b):
+        dip = A.word_dip(db, b)
+        to, me = (dip, True) if dip is not None else (b, True)
+    else:
+        tail = A.speech_end_after(db, b, lv)
+        to, me = A.cut_after(db, lv, tail, PAD), False
+    return round(frm, 2), round(to, 2), ms, me
 
 
 def strip_fillers(words):
@@ -215,15 +246,9 @@ def main():
     p.add_argument("--media-const", help='MEDIA path relative to public/ (default: from --media)')
     p.add_argument("--fixes", type=Path)
     p.add_argument("--lang", default="el")
-    p.add_argument("--chunk", type=int, default=3)
-    p.add_argument("--lead", type=float, default=0.10, help="seconds kept before the voice onset")
-    p.add_argument("--pad", type=float, default=0.08, help="seconds kept after the voice decays")
-    p.add_argument("--cut-pauses", type=float, default=0.5, help="jump-cut pauses inside a take longer than this (s); 0 = off")
-    p.add_argument("--cut-pad", type=float, default=0.1, help="pause kept on each side of a pause cut (s)")
     p.add_argument("--retime", action="store_true", help="recompute from/to of existing entries too")
     p.add_argument("--force-subs", action="store_true", help="overwrite existing subs/<CODE>.json")
     p.add_argument("--flaws", type=Path, help="flaws.json from find_flaws.py: apply its fix=cut entries")
-    p.add_argument("--no-slice-subs", action="store_true", help="subtitles from the long transcript instead of each take's own slice")
     p.add_argument("--hotwords", help="brand names for the per-take subtitle transcription (as transcribe.py)")
     a = p.parse_args()
 
@@ -281,18 +306,16 @@ def main():
         lv = A.Levels(db)
         all_words = [{"word": w["w"], "start": w["s"], "end": w["e"]} for w in e["words"]]
         if rng:
-            words = strip_fillers([w for w in all_words if rng[0] - 0.05 <= w["start"] <= rng[1]])
+            # a word belongs to the range by its MIDDLE: aligned times shift ±0.1 s against the times the range
+            # was picked from (20261215 P1 lost «Ουσιαστικά» aligned at 7.13 for a range starting at 7.2)
+            words = strip_fillers([w for w in all_words if rng[0] <= (w["start"] + w["end"]) / 2 <= rng[1]])
             if not words:
                 print(f"  ✗ {code}: no words of {stem} inside {rng[0]}-{rng[1]}", file=sys.stderr)
                 errors += 1
                 continue
-            after = [w["start"] for w in all_words if w["start"] > words[-1]["start"]]
-            next_word = after[0] if after else None
-            before = [w["end"] for w in all_words if w["end"] <= words[0]["start"]]
-            onset = A.speech_onset(db, lv, t_from=max(before[-1] if before else 0.0, words[0]["start"] - 0.4),
-                                   t_to=words[0]["end"])
+            onset = None
         else:
-            words, next_word, before = strip_fillers(all_words), None, []
+            words = strip_fillers(all_words)
             lead_in = [w["end"] for w in all_words if words and w["end"] <= words[0]["start"]]  # stripped «εεε»
             onset = (A.speech_onset(db, lv, t_from=max(lead_in[-1], words[0]["start"] - 0.4), t_to=words[0]["end"])
                      if lead_in else A.speech_onset(db, lv))
@@ -310,31 +333,18 @@ def main():
             frm, to, rest = float(m.group("from")), float(m.group("to")), m.group("rest")
             how = "kept"
         else:
-            start = onset if onset is not None else (words[0]["start"] if words else 0.0)
-            frm = A.cut_before(db, lv, start, a.lead)
-            last_end = words[-1]["end"] if words else start
-            tail = A.utterance_end(db, last_end, lv)
-            if next_word is not None:
-                tail = min(tail, next_word - 0.04)
-            to = A.cut_after(db, lv, max(tail, last_end), a.pad)
-            if next_word is not None:
-                to = min(to, round(next_word - 0.02, 2))
             rest = old[code].group("rest") if code in old else ', subs: "' + code + '" '
             how = "timed"
-            # a range whose first/last word TOUCHES the neighbouring word (no pause): cut in the dip between
-            # them — the onset/decay search above runs into the neighbour (20261215 P2 started inside «…ύψος»)
-            if words and before and words[0]["start"] - before[-1] < 0.15:
-                dip = A.word_dip(db, (before[-1] + words[0]["start"]) / 2)
-                if dip is not None:
-                    frm, how = dip, how + ", start in the dip before its first word"
-                    if "midStart" not in rest:
-                        rest = rest.rstrip() + ", midStart: true "
-            if words and next_word is not None and next_word - words[-1]["end"] < 0.15:
-                dip = A.word_dip(db, (words[-1]["end"] + next_word) / 2)
-                if dip is not None:
-                    to, how = dip, how + ", end in the dip after its last word"
-                    if "midEnd" not in rest:
-                        rest = rest.rstrip() + ", midEnd: true "
+            if rng:
+                frm, to, ms, me = snap_range(db, lv, *rng)
+                for flag, on in (("midStart", ms), ("midEnd", me)):
+                    rest = re.sub(rf",?\s*{flag}:\s*true", "", rest)
+                    if on:
+                        rest = rest.rstrip() + f", {flag}: true "
+            else:  # a whole take: its first word's onset to its last word's decay
+                start = onset if onset is not None else (words[0]["start"] if words else 0.0)
+                frm = A.cut_before(db, lv, start, LEAD)
+                to = A.cut_after(db, lv, A.utterance_end(db, words[-1]["end"] if words else start, lv), PAD)
         extras = re.sub(r'\s*,?\s*subs:\s*"[^"]*"', "", rest).strip().strip(",").strip()
         if how == "timed":
             # re-timed: a kept cut outside the new from/to would make a negative-length part
@@ -344,8 +354,8 @@ def main():
                 return "cuts: [" + ", ".join(f"[{p[0]}, {p[1]}]" for p in ok) + "]" if ok else ""
             extras = re.sub(r"cuts:\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\s*\]", _inside, extras)
             extras = re.sub(r"^\s*,\s*|\s*,\s*$", "", re.sub(r",\s*,", ",", extras)).strip()
-        if a.cut_pauses > 0 and not re.search(r"\bcuts:", extras):
-            cuts = A.pause_cuts(db, lv, a.cut_pauses, a.cut_pad, 0.15, t_from=frm, t_to=to)
+        if not re.search(r"\bcuts:", extras):
+            cuts = A.pause_cuts(db, lv, CUT_PAUSES, CUT_PAD, 0.45, t_from=frm, t_to=to)
             if cuts:
                 cut_js = "cuts: [" + ", ".join(f"[{c['start']:g}, {c['end']:g}]" for c in cuts) + "]"
                 extras = f"{cut_js}, {extras}" if extras else cut_js
@@ -382,7 +392,7 @@ def main():
     # subtitles from each take's OWN audio (whisper on the played range + forced alignment): the long-file
     # transcript drops/misplaces words. Missing slices are transcribed together — one whisper run over all of
     # them glued with silence (transcribe.transcribe_slices): ~5–10 s of fixed cost per call made 10 takes 1.5 min
-    if sub_jobs and not a.no_slice_subs:
+    if sub_jobs:
         todo = [j for j in sub_jobs if f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}" not in slices]
         if todo:
             import transcribe as TR
@@ -394,14 +404,12 @@ def main():
                 slices[f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}"] = ws
             slices_path.write_text(json.dumps(slices, ensure_ascii=False, indent=1), encoding="utf-8")
     for j in sub_jobs:
-        sw = j["words"]
-        if not a.no_slice_subs:
-            sw = [{"word": w["w"], "start": w["s"], "end": w["e"]} for w in slices[f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}"]]
-            sw = apply_fixes(sw, j["fx"])
-            if a.lang == "el":
-                for w in sw:
-                    w["word"] = w["word"].replace("?", ";")
-        j["sp"].write_text(json.dumps(chunk(sub_words(sw, j["frm"], j["to"], j["extras"]), a.chunk,
+        sw = [{"word": w["w"], "start": w["s"], "end": w["e"]} for w in slices[f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}"]]
+        sw = apply_fixes(sw, j["fx"])
+        if a.lang == "el":
+            for w in sw:
+                w["word"] = w["word"].replace("?", ";")
+        j["sp"].write_text(json.dumps(chunk(sub_words(sw, j["frm"], j["to"], j["extras"]), CHUNK,
                                             parse_cuts(j["extras"], trims=True)), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
     codes = [c for c, _, _ in keep]

@@ -21,7 +21,7 @@ Every video/photo in <src_dir> is written to <media_dir>:
     a 60 fps iPhone clip stays 60 fps; --fps 30 forces 30. The composition must
     use the same rate: make_takes.py writes it into takes.js as FPS.
   - HEIC/JPG → JPEG, longest side 2560; PNG copied.
-  - encoder: Apple hardware H.264 (h264_videotoolbox, ~2× libx264 medium, visually the same); --x264 = software.
+  - encoder: Apple hardware H.264 (h264_videotoolbox, ~2× libx264 medium, visually the same).
   - --only <takes.js> [--margin 1]: encode only what the reel plays — the takes' ranges ± margin get real
     picture, the rest of each file is black (same length, so takes.js source times stay valid), audio in
     full; files the reel doesn't use are skipped. Order: transcribe.py + make_takes.py on the RAW folder
@@ -44,9 +44,8 @@ import _venv  # noqa: E402,F401
 
 VIDEO = {".mov", ".mp4"}
 # Apple's hardware H.264 encoder: ~2× faster than libx264 -preset medium, 41 dB PSNR against it (visually the
-# same; measured 20261215). --x264 = the software encoder.
+# same; measured 20261215).
 VENC = ["-c:v", "h264_videotoolbox", "-q:v", "65"]
-X264 = ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-sc_threshold", "0"]
 PHOTO = {".heic", ".jpg", ".jpeg"}
 PNG = {".png"}
 
@@ -184,15 +183,12 @@ def main():
     p.add_argument("--fps", default="source", help="output frame rate: source (default: the original's, snapped to a whole number) or a number, e.g. 30")
     p.add_argument("--only", type=Path, metavar="TAKES_JS", help="encode only the ranges this takes.js plays (± --margin); rest black, full audio")
     p.add_argument("--margin", type=float, default=1.0, help="seconds of real picture kept around each --only range")
-    p.add_argument("--x264", action="store_true", help="software libx264 instead of the hardware encoder")
     p.add_argument("src_dir", nargs="?", type=Path)
     p.add_argument("media_dir", nargs="?", type=Path)
     a = p.parse_args()
     if a.fps != "source" and not a.fps.isdigit():
         p.error("--fps: 'source' or a whole number")
     rate = (lambda f: source_fps(f)) if a.fps == "source" else (lambda f: int(a.fps))
-    if a.x264:
-        VENC[:] = X264
     only = take_ranges(a.only, a.margin) if a.only else None
 
     if a.normalize:

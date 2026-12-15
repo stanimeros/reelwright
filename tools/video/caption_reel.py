@@ -3,16 +3,15 @@
 caption_reel.py — write a post caption for a finished reel with the agent CLI
 (`claude -p`, Cursor agent as fallback — tools/video/_llm.py).
 
-  tools/video/caption_reel.py <reel folder | video.mp4> [--ig <username>] [--write] [--note "focus on …"] [--lang el]
+  tools/video/caption_reel.py <reel folder | video.mp4> [--write] [--note "focus on …"] [--lang el]
 
 Reads what is SAID from the reel's own subtitles in src/ (subs/<CODE>.json of
 the version's codes, in order — e.g. 20261019-v1-shifts → the "-v1-shifts"
 entry of ReelVideo_20261019.jsx; classic clips: clip_subs.json); only when no
 subtitles are found it transcribes the video (transcribe.py --fast). Plus the
 client's voice: public/<client>/briefs/{profile,content-style}.md when they
-exist, and the STYLE comes from real examples — with --ig, the account's last
-12 reel captions straight from Instagram (the user's own words beat any rule),
-else caption.txt files of the client's other reels. The agent copies their
+exist, and the STYLE comes from real examples — caption.txt files of the
+client's other reels (the user's own words beat any rule). The agent copies their
 length, casing, emoji and hashtag habits. Prints the caption; --write saves it
 as caption.txt in the reel folder.
 """
@@ -68,21 +67,6 @@ def subtitles_text(client, name):
     return " ".join(chunks(f) for f in sorted(subs.glob("*.json"))) if subs.is_dir() and not m[2] else ""
 
 
-def ig_examples(username, n=12):
-    """The account's last n reel captions (the user's own style), [] on any failure."""
-    try:
-        import ig_publish as ig
-        tok = ig.load_env()
-        uid, _ = ig.ig_user(tok, username)
-        data = ig.call("GET", f"{uid}/media", tok, {"fields": "id,caption,media_product_type", "limit": 50}).get("data", [])
-        # skip what this repo's tools posted — only the user's own hand-written captions set the style
-        ours = {e.get("media_id") for e in (json.loads(ig.LOG.read_text()) if ig.LOG.exists() else [])}
-        return [m["caption"].strip() for m in data if m.get("media_product_type") == "REELS" and m["id"] not in ours
-                and (m.get("caption") or "").strip()][:n]
-    except SystemExit:
-        return []
-
-
 def transcript(video):
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "t.json"
@@ -99,7 +83,6 @@ def main():
     p.add_argument("reel")
     p.add_argument("--write", action="store_true")
     p.add_argument("--note", default="", help="extra direction for this caption")
-    p.add_argument("--ig", help="Instagram username whose recent reel captions set the style")
     p.add_argument("--lang", default="el")
     a = p.parse_args()
 
@@ -110,9 +93,7 @@ def main():
         client = folder.parent.parent.name
     briefs = ROOT / "public" / client / "briefs"
     voice = "\n\n".join(f.read_text(encoding="utf-8")[:3000] for f in (briefs / "profile.md", briefs / "content-style.md") if f.exists())
-    examples = ig_examples(a.ig) if a.ig else []
-    if not examples:
-        examples = [f.read_text(encoding="utf-8").strip() for f in sorted(folder.parent.glob("*/caption.txt"))
+    examples = [f.read_text(encoding="utf-8").strip() for f in sorted(folder.parent.glob("*/caption.txt"))
                     if f.parent != folder][:4]
     said = subtitles_text(client, folder.name) or transcript(video)
     if not said and not examples:
