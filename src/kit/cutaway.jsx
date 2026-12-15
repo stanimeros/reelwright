@@ -12,7 +12,8 @@
 //
 // Visuals get ({ durF, cue }): cue("word") = frame of that spoken word inside
 // the cutaway (wordCues), so animation beats land on the voice.
-// Back-to-back cutaways don't re-enter: the next one starts in place.
+// Back-to-back cutaways don't re-enter: the next one starts in place. look.cutawayIn: "cut" = no slide at all
+// (plain cuts, e.g. a vlog where the user wants no transitions).
 // OVERLAYS[code] ({ durF, cue }) draws over a TALKING take, footage stays visible.
 // name: label for build-time warnings (default: the codes).
 // spans: [{ Component, from, to }] — one graphic pinned over a run of codes
@@ -117,7 +118,8 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
   // a take split by pause cuts (takes.js `cuts`) is several shots: its
   // cutaway stays one Sequence over all of them, cues mapped through the cuts
   const groups = groupShots(shots, (s) => s.code);
-  const cutaways = groups.map((g, i) => ({ ...g, enter: !VISUALS[groups[i - 1]?.key] })).filter((g) => VISUALS[g.key]);
+  // look.cutawayIn: "slide" (default — the visual slides up over an opaque backdrop) or "cut" (plain hard cut)
+  const cutaways = groups.map((g, i) => ({ ...g, enter: look.cutawayIn !== "cut" && !VISUALS[groups[i - 1]?.key] })).filter((g) => VISUALS[g.key]);
   const overlays = groups.filter((g) => OVERLAYS[g.key] && !VISUALS[g.key]);
   const groupOf = (code) => groups.find((g) => g.key === code);
   groups.forEach((g) => g.parts.forEach((s) => (s.takeStartF = g.startF)));

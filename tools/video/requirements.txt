@@ -6,3 +6,7 @@ pillow>=10          # _frames.py labels (Greek text on contact/cut sheets)
 pyobjc-framework-Vision>=10; sys_platform == 'darwin'  # _ocr.py text boxes (Apple Vision) for check_export.py
 pyobjc-framework-Quartz>=10; sys_platform == 'darwin'  # _ocr.py image loading
 playwright>=1.45   # capture_app.py (logged-in screenshots / screen recordings of web apps)
+torch>=2.4          # _align.py forced alignment (Greek wav2vec2 CTC) + check_cuts.py --listen
+torchaudio>=2.4     # _align.py forced_align / merge_tokens
+transformers>=4.44  # _align.py jonatasgrosman/wav2vec2-large-xlsr-53-greek (~1.2 GB, downloaded once)
+mlx-whisper>=0.4; sys_platform == 'darwin' and platform_machine == 'arm64'  # transcribe.py on the Apple GPU (≈4× faster)

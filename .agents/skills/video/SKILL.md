@@ -40,6 +40,7 @@ venv is broken (moved repo, missing module) run `bash tools/video/setup_env.sh` 
 | **pick** ad music (CC0 only) | `public/library/music/index.md` (style / energy / BPM in every file name) → `render.py --music <file>`; more: `cc0_music.py library` / `search` / `get` |
 | **map** takes to a script, keep the last good one | `select_takes.py` → user review → `apply_takes.py` |
 | **cut** without clipping a syllable | `make_takes.py` (audio-measured in/out) + `check_cuts.py --fix` (always) |
+| **remove bad moments** in long/free-talk footage (εεε, restarts, «λοιπόν» openers, stray sounds; drawn-out words, face out of frame, blur, jolts to review) | `find_flaws.py --takes takes.js --transcripts … --sheet <dir>` → open the sheet, judge the `review` rows → `make_takes.py … --flaws flaws.json` → `check_cuts.py --fix` → `check_cuts.py --listen` (the ear: every played edge must sound right; a fail can also be a transcript error — look before moving a cut). Prefer ONE continuous passage per idea over stitched pieces; leave air at every cut: `check_cuts.py --breathe 0.3 --fix` (≈0.4–0.6 s between lines, through true quiet only), then `check_cuts.py --fix`. Vlogs: plain cuts, no punch/shine/slide (`look.cutawayIn: "cut"`, `punch: 1`) |
 | **add a voice-over** to a pure JSX reel | record one continuous read → `transcribe.py` → keep.tsv rows `CODE\ttake\tstart-end` → `make_takes.py` → `check_cuts.py` → `VoiceTrack` + time scenes to word starts |
 | **generate an AI voice-over** (no recording) | `voiceover.py voices --lang el\|en` → `pick` (per client) → write the script for the ear (numbers/acronyms in words, `[excited]` tags, commas only for breaths — see `--help`) → `tts --script … --out … --subs … --js vo.js` (`--dry-run` first: character cost) → `VoiceTrack` + scenes sized from `vo.js`; the user listens and asks for line changes. Choosing a voice: speak 2–3 real lines of the script with each candidate into `clips/<CLIP>/voice-previews/<Name>.mp3` and let the user listen (library voices work by id without `--add`). "Sounds like a TV ad" → a *conversational* library voice + `stability` 0.3–0.35, no `[excited]`, no `…` inside a question (it breaks the question's intonation) — save the client's `stability` in voice.json. After re-speaking, re-time every scene: line lengths change |
 | **prep** iPhone/HDR footage for Remotion | `prep_media.py` |
@@ -130,6 +131,14 @@ CLIENT=myclient; CLIP=20261017; C=public/$CLIENT/clips/$CLIP; SRC=src/$CLIENT/co
    spaces merges/splits words, e.g. `"yourbrand .com": "yourbrand.com"`).
    Read the subs against the script and add fixes, then re-run with
    `--force-subs`. Re-runs keep hand-tuned from/to/pos/zoom unless `--retime`.
+   Fast order for long footage (10 min ≈ 4–5 min of machine time, 2026-12-15): `transcribe.py` on the RAW
+   folder (GPU turbo + forced alignment) → `make_takes.py --media <clip>/raw --media-const stanimeros/clips/<CLIP>/media`
+   (subtitles: all takes in one large-v3 run) → `find_flaws.py` → `check_cuts.py --fix` / `--listen` →
+   `prep_media.py --keep-names --only <takes.js> <raw> <media>` (only the played ranges get picture; re-run
+   with --force after the cut changes). Full prep of everything costs ~1.5× the footage's length — avoid it.
+   Free talk (vlog, unscripted, long takes): run `find_flaws.py` on the takes.js, look at its sheet, and
+   re-run make_takes with `--flaws flaws.json` (hesitations, restarts, stray sounds cut; review rows decided
+   by eye/ear — cover a bad picture with b-roll, a drawn-out word by choosing another passage).
 8. **Composition** — reuse the split-screen engine (below) or write a new one.
 9. **Cut check:** `tools/video/check_cuts.py $SRC/takes.js --fix`, then run it
    again without `--fix` — it must exit 0. Repeat after every from/to/speed edit.

@@ -142,6 +142,17 @@ def tail_end(db, i, lv, max_fwd=0.5, _depth=0):
             break
         j += 1
     if end is None:
+        # never under the clip's soft_end: a pause whose room/motor noise sits above the
+        # clip-wide floor (fan, drone props, street). Settle on the LOCAL floor instead — the
+        # quietest 10% of the next 1 s + 6 dB — else every --fix pass pushed the cut 0.5 s
+        # further into the noise without ever converging (20261215: 3 passes, cut gone).
+        local = db[i: min(len(db), i + int(1.0 / HOP))]
+        if len(local) > run:
+            lo2 = float(np.percentile(local, 10)) + 6
+            if lo2 > lo:
+                for k in range(i, limit):
+                    if _quiet_run(db, k, lo2, run):
+                        return k
         return limit
     if _depth < 3:
         # sound coming back shortly after `end`: same word (burst) or next word?
@@ -201,7 +212,12 @@ def speech_end_after(db, t, lv=None, lookback=0.3):
     voiced = np.nonzero(db[lb: i + 1] >= lv.voice)[0]
     if len(voiced) == 0:
         # maybe t is inside a soft decay that started before the lookback
-        return tail_end(db, lb, lv) * HOP if db[i] >= lv.soft_end else t
+        if db[i] >= lv.soft_end:
+            return tail_end(db, lb, lv) * HOP
+        # already quiet at t: where the sound stopped (was `t` itself → a 0 ms margin, so a
+        # cut placed in silence after a long decay could never pass check_cuts)
+        loud = np.nonzero(db[lb: i + 1] >= lv.soft_end)[0]
+        return (lb + loud[-1] + 1) * HOP if len(loud) else lb * HOP
     j = lb + voiced[-1]
     # keep riding while voiced continues past t
     while j + 1 < len(db) and db[j + 1] >= lv.voice:
@@ -317,5 +333,77 @@ def pause_cuts(db, lv, min_pause=0.6, pad=0.08, min_cut=0.2, t_from=0.0, t_to=No
         if e - s >= min_cut:
             out.append({"start": s, "end": e, "dur": round(e - s, 2),
                         "pause_start": round(a_end, 2), "pause_end": round(b_start, 2)})
+    return out
+
+
+def flatness(audio, sr=SR, hop=0.05):
+    """Spectral flatness per `hop` window (0..1): ~0.1–0.25 for voiced speech (vowels have harmonics),
+    ≥0.33 for noise — a throat-clear, cough, breath into the mic, a bump. Index i covers [i*hop, (i+1)*hop).
+    Measured 20261215 IMG_1496 74.4–74.95 s (throat-clear whisper called «Εμ»): 0.34–0.45 at speech level."""
+    n = int(sr * hop)
+    k = len(audio) // n
+    if k == 0:
+        return np.zeros(0)
+    x = audio[: k * n].reshape(k, n) * np.hanning(n)
+    sp = np.abs(np.fft.rfft(x, axis=1)) + 1e-9
+    return np.exp(np.log(sp).mean(axis=1)) / sp.mean(axis=1)
+
+
+def word_dip(db, t, window=0.15, min_drop=10.0):
+    """Best cut point between two words that TOUCH (no silence between them): of the local minima of the
+    envelope within ±window of t (whisper's boundary between the words) that lie ≥ min_drop dB under the
+    louder side within 0.25 s, the one NEAREST to t — not the deepest: the deepest is often the next word
+    boundary (20261215 «έπιπλο|Και|αυτό»: dips at 28.70 and 28.94; the deeper one would keep «Και»).
+    None if there is none. «…ύψος. Δηλαδή»: no sample under the voice level, but a 20 dB dip at 23.9."""
+    i0, i1 = max(1, int((t - window) / HOP)), min(len(db) - 1, int((t + window) / HOP) + 1)
+    w = int(0.25 / HOP)
+    best = None
+    for k in range(i0, i1):
+        if not (db[k] <= db[k - 1] and db[k] <= db[k + 1]):
+            continue
+        left, right = db[max(0, k - w): k], db[k + 1: k + 1 + w]
+        if not len(left) or not len(right) or min(left.max(), right.max()) - db[k] < min_drop:
+            continue
+        if best is None or abs(k * HOP - t) < abs(best * HOP - t) - 1e-9 or (
+                abs(abs(k * HOP - t) - abs(best * HOP - t)) < 0.02 and db[k] < db[best]):
+            best = k
+    return None if best is None else round(best * HOP, 2)
+
+
+HELD_CHANGE = 1.12  # spectral change over 100 ms below this = one sound held steady (see held_runs)
+
+
+def held_runs(audio, db, lv, t_from=0.0, t_to=None, min_len=0.3, sr=SR):
+    """[(start, end)] s of HELD voiced sound — one vowel/hum kept steady ≥ min_len: «εεε», «ααα», «εμμ», a
+    drawn-out word end («καιιι»). Speech changes its spectrum every ~0.1 s; a hesitation doesn't. Measure:
+    RMS change of the log spectrum (100 Hz–4 kHz, 25 ms frames) over 100 ms, voiced frames only.
+    20261215 IMG_1496: «εεε» median 0.97, «καιιι» 1.01, speech 1.39–1.54 (its lowest quarter ≥ 1.17)."""
+    a = max(0, int(t_from * sr) - int(0.12 * sr))
+    b = len(audio) if t_to is None else min(len(audio), int(t_to * sr) + int(0.03 * sr))
+    n, hop = int(0.025 * sr), int(HOP * sr)
+    x = audio[a:b]
+    k = (len(x) - n) // hop
+    if k < 15:
+        return []
+    fr = np.lib.stride_tricks.sliding_window_view(x, n)[::hop][:k] * np.hanning(n)
+    sp = np.log(np.abs(np.fft.rfft(fr, axis=1))[:, 4:160] + 1e-6)
+    sp -= sp.mean(axis=1, keepdims=True)
+    ch = np.full(k, 9.0)
+    ch[10:] = np.sqrt(((sp[10:] - sp[:-10]) ** 2).mean(axis=1))
+    i0 = a // hop
+    held = np.array([ch[i] < HELD_CHANGE and 0 <= i0 + i < len(db) and db[i0 + i] >= lv.voice for i in range(k)])
+    # bridge 30 ms flickers
+    out, i = [], 0
+    while i < k:
+        if held[i]:
+            j = i
+            while j < k and (held[j] or (j + 3 < k and held[j + 1: j + 4].any())):
+                j += 1
+            s_, e_ = (i0 + i - 10) * HOP, (i0 + j) * HOP  # the 100 ms window looks back: run starts 10 frames earlier
+            if e_ - s_ >= min_len and e_ > t_from and (t_to is None or s_ < t_to):
+                out.append((round(max(s_, t_from), 2), round(e_ if t_to is None else min(e_, t_to), 2)))
+            i = j
+        else:
+            i += 1
     return out
 

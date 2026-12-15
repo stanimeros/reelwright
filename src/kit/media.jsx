@@ -34,9 +34,19 @@ function FxVideo({ effects, style, ...props }) {
   return <Video muted effects={stable} style={rest} {...props} />;
 }
 
+// Audio volume of a shot: a pause-cut part (buildTimeline splitCuts → `part`, `parts`) fades over 2 frames at its
+// INTERNAL edges, so a cut that lands inside a sound (a trimmed «εεε», a drawn-out vowel) doesn't click; take
+// edges are left alone. Returns a number or a Remotion volume callback (frame → volume).
+function shotVolume(shot, base) {
+  if (shot.part == null || shot.durF == null || !(shot.parts > 1)) return base;
+  const fadeIn = shot.part > 0, fadeOut = shot.part < shot.parts - 1, n = 2;
+  return (f) => base * Math.min(1, fadeIn ? (f + 1) / (n + 1) : 1, fadeOut ? (shot.durF - f) / (n + 1) : 1);
+}
+
 export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) {
   const { fps } = useVideoConfig();
   const frame = useCurrentFrame();
+  const vol = shotVolume(shot, shot.volume ?? defaultVolume);
   const path = dir ? `${dir}/${shot.src}` : shot.src;
   const isPhoto = shot.photo || PHOTO_EXT.test(path);
   const style = {
@@ -60,7 +70,7 @@ export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) 
   if (shot.audioOnly) {
     return (
       <>
-        <Audio src={videoSrc} trimBefore={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} preservePitch volume={shot.volume ?? defaultVolume} />
+        <Audio src={videoSrc} trimBefore={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} preservePitch volume={vol} />
         {children}
       </>
     );
@@ -72,7 +82,7 @@ export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) 
         {/* picture only (muted); the sound is its own @remotion/media <Audio preservePitch> so the
             voice keeps its pitch at talkSpeed 1.06–1.08 (the old remotion <Audio> tag did that too, but
             at pause cuts two HTML audio tags of the same file overlapped in Studio = an echo) */}
-        <Audio src={videoSrc} trimBefore={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} preservePitch volume={shot.volume ?? defaultVolume} />
+        <Audio src={videoSrc} trimBefore={Math.round((shot.from ?? 0) * fps)} playbackRate={shot.speed ?? 1} preservePitch volume={vol} />
         <FxVideo
           src={videoSrc}
           trimBefore={Math.round((shot.from ?? 0) * fps)}
@@ -91,7 +101,7 @@ export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) 
         src={videoSrc}
         startFrom={Math.round((shot.from ?? 0) * fps)}
         playbackRate={shot.speed ?? 1}
-        volume={shot.volume ?? defaultVolume}
+        volume={vol}
         pauseWhenBuffering
         style={{ ...style, transform: shot.zoom ? `scale(${shot.zoom})` : undefined }}
       />

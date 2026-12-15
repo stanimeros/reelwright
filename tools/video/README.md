@@ -29,7 +29,7 @@ alone don't show a blink, a bad frame or text off-screen.
 
 | tool | does | use |
 |---|---|---|
-| `transcribe.py` | faster-whisper, ffmpeg decode, hallucination flags, onset-snapped first word. `--fast` = small model text-only identification (~1 s/take); default = large-v3 with word timestamps (subtitles); `--hotwords` for brand names; silence ≥ 1 s skipped by VAD (long b-roll clips cost only their talk), `--no-vad` to decode all | `<dir\|files> --out transcripts.json` (batch, resumable; fast entries upgrade in place) · `<media> --subs-out subs.json` (3-word chunks) |
+| `transcribe.py` | faster-whisper, ffmpeg decode, hallucination flags, onset-snapped first word. `--fast` = small model text-only identification (~1 s/take); default = large-v3 with word timestamps (subtitles); `--hotwords` for brand names; silence ≥ 1 s skipped by VAD (long b-roll clips cost only their talk), `--no-vad` to decode all; deep pass writes hesitations out («εεε», filler prompt, `--no-fillers` = off) and keeps word confidence `p`; Greek words are force-aligned to the sound (`s0/e0` = whisper's, `a` = score), `--align-only` re-aligns existing transcripts | `<dir\|files> --out transcripts.json [--backend auto\|mlx\|cpu] [--model large-v3]` (batch, resumable; fast entries upgrade in place; Apple GPU via mlx-whisper, deep pass = large-v3-turbo) · `<media> --subs-out subs.json` (3-word chunks) |
 | `find_pauses.py` | padded dead-air ranges between words (safe jump cuts) | `<media> [--min 0.6] [--pad 0.08] [--json]` |
 | `music_beats.py` | tempo, beat grid, bars, energy sections, drops, loudest 15 s — for cutting/animating on the music | `<audio> [--from --to] [--fps 30] [--json] [--plot]` |
 
@@ -44,8 +44,9 @@ alone don't show a blink, a bad frame or text off-screen.
 
 | tool | does | use |
 |---|---|---|
-| `make_takes.py` | `takes.js` (audio-measured `from`/`to` per code) + `subs/<CODE>.json` + `subs/index.js`; a keep.tsv row may carry a `<start>-<end>` range to take one line out of a continuous voice-over read; pauses ≥ 0.5 s inside a take become `cuts: [[a, b]]` (jump-cut, `buildTimeline` plays the parts back to back) | `--transcripts --keep --media --out <src comp dir> [--fixes fixes.json] [--cut-pauses 0.5] [--cut-pad 0.1] [--retime] [--force-subs]` |
-| `check_cuts.py` | verify every cut against the real voice (starts, ends, pause cuts in takes.js, frame rounding + speed); `--fix` moves bad ones; a take that starts on sound at 0 s can't be fixed — it says so (listen, drop it if the word is cut); `midEnd: true` on a take = deliberate cut inside a sentence (reported, not fixed) | `<takes.js\|ReelVideo*.jsx> [--fix] [--all]` — run after ANY cut edit, must exit 0 |
+| `make_takes.py` | `takes.js` (audio-measured `from`/`to` per code) + `subs/<CODE>.json` + `subs/index.js`; a keep.tsv row may carry a `<start>-<end>` range to take one line out of a continuous voice-over read; pauses ≥ 0.5 s inside a take become `cuts: [[a, b]]` (jump-cut, `buildTimeline` plays the parts back to back); `--flaws` applies find_flaws.py's cuts (held-vowel trims go to `trims: [[a, b]]`) and rewrites those subs; subtitles are transcribed from each take's own audio (cached `slices.json`) and chunked as phrases; hesitations («εεε») never open/close a take nor show in subtitles | `--transcripts --keep --media --out <src comp dir> [--fixes fixes.json] [--flaws flaws.json] [--cut-pauses 0.5] [--cut-pad 0.1] [--retime] [--force-subs]` |
+| `find_flaws.py` | bad moments inside the kept takes: hesitations, restarts (first attempt cut, last kept), held sounds («εεε», «ααα», drawn vowels — from the sound, `_audio.held_runs`), noise (throat-clears), untranscribed sounds → `fix: cut`; `"manual": true` entries survive a re-scan; drawn-out words, low-confidence words, face out of frame, blur, jolts → `fix: review`; sheet = frames + voice envelope per flaw | `--takes takes.js --transcripts transcripts.json [--out flaws.json] [--sheet dir] [--pad 0.2]` · `<media> --transcripts … [--from --to]` |
+| `check_cuts.py` | verify every cut against the real voice (starts, ends, pause cuts in takes.js, frame rounding + speed); `--fix` moves bad ones; a take that starts on sound at 0 s can't be fixed — it says so (listen, drop it if the word is cut); `midEnd: true` on a take = deliberate cut inside a sentence (reported, not fixed); a pause cut ending inside speech is an error; `--breathe 0.3` first moves every edge outward through true quiet (a pause between lines, no transition needed); `--listen` hears the start/end of every played part (CTC ear, ~10 s per reel) and compares with the subtitles — a clipped last word or a fragment fails; `trims` (cuts inside a held vowel) are reported, never moved | `<takes.js\|ReelVideo*.jsx> [--fix] [--all] [--breathe 0.3]` — run after ANY cut edit, must exit 0 |
 
 ## Prepare media
 
@@ -99,7 +100,7 @@ Music per reel (only to fill the silence, ≤ level 8): Instagram = `<name>.mp4`
 
 ## Shared helpers (not run directly)
 
-`_venv.py` (re-exec under venv) · `_audio.py`
+`_venv.py` (re-exec under venv) · `_text.py` (filler words, whisper filler prompt, `norm`) · `_align.py` (forced alignment of words to the sound — Greek wav2vec2 CTC; `hear()` = the fast ear for `check_cuts --listen`) · `_audio.py`
 (decode, envelope, onset/decay detection, cut padding) · `_frames.py` (probe,
 frame grab, scene changes, motion, labeled grids with Greek text) · `_ocr.py`
 (Apple Vision text boxes via pyobjc for `check_export.py`) ·

@@ -19,10 +19,12 @@ export function shotFrames(shot, fps, defaultSpeed = 1) {
 }
 
 export function splitCuts(shot) {
-  if (!shot.cuts?.length || shot.from == null) return [shot];
-  const edges = [shot.from, ...shot.cuts.flat(), shot.to];
+  // `trims` (find_flaws held sounds, cut inside a held vowel on purpose) play exactly like `cuts`
+  const gaps = [...(shot.cuts ?? []), ...(shot.trims ?? [])].sort((a, b) => a[0] - b[0]);
+  if (!gaps.length || shot.from == null) return [shot];
+  const edges = [shot.from, ...gaps.flat(), shot.to];
   const parts = [];
-  for (let i = 0; i < edges.length; i += 2) parts.push({ ...shot, from: edges[i], to: edges[i + 1], part: i / 2 });
+  for (let i = 0; i < edges.length; i += 2) parts.push({ ...shot, from: edges[i], to: edges[i + 1], part: i / 2, parts: edges.length / 2 });
   return parts;
 }
 

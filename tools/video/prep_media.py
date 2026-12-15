@@ -5,6 +5,7 @@ preview plays smoothly (see the remotion-smooth-playback skill).
 
   tools/video/prep_media.py [--keep-names] [--start N] [--fps source|N] [--force] <src_dir> <media_dir>
   tools/video/prep_media.py --normalize <media_dir> [--fps …]   # re-encode files already there
+  tools/video/prep_media.py --keep-names --only <takes.js> <src_dir> <media_dir>   # only what the reel plays
 
 Every video/photo in <src_dir> is written to <media_dir>:
   - names: NN_<original>.<ext>, NN = recording order (quicktime creationdate,
@@ -20,6 +21,12 @@ Every video/photo in <src_dir> is written to <media_dir>:
     a 60 fps iPhone clip stays 60 fps; --fps 30 forces 30. The composition must
     use the same rate: make_takes.py writes it into takes.js as FPS.
   - HEIC/JPG → JPEG, longest side 2560; PNG copied.
+  - encoder: Apple hardware H.264 (h264_videotoolbox, ~2× libx264 medium, visually the same); --x264 = software.
+  - --only <takes.js> [--margin 1]: encode only what the reel plays — the takes' ranges ± margin get real
+    picture, the rest of each file is black (same length, so takes.js source times stay valid), audio in
+    full; files the reel doesn't use are skipped. Order: transcribe.py + make_takes.py on the RAW folder
+    (--media raw --media-const <clip>/media) → prep_media.py --only takes.js → composition. A 10-min
+    recording whose reel uses 1 min encodes ~1 min. Re-run with --force after the cut changes.
 Idempotent: outputs that already exist are skipped unless --force. The
 source files are never modified.
 """
@@ -36,6 +43,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
 
 VIDEO = {".mov", ".mp4"}
+# Apple's hardware H.264 encoder: ~2× faster than libx264 -preset medium, 41 dB PSNR against it (visually the
+# same; measured 20261215). --x264 = the software encoder.
+VENC = ["-c:v", "h264_videotoolbox", "-q:v", "65"]
+X264 = ["-c:v", "libx264", "-preset", "medium", "-crf", "20", "-sc_threshold", "0"]
 PHOTO = {".heic", ".jpg", ".jpeg"}
 PNG = {".png"}
 
@@ -62,13 +73,83 @@ def normalize(src, dest, fps=30):
     r = subprocess.run([
         "ffmpeg", "-nostdin", "-v", "error", "-y", "-i", str(src),
         "-vf", f"scale=1080:-2:flags=lanczos,fps={fps},format=yuv420p",
-        "-c:v", "libx264", "-preset", "medium", "-crf", "20", "-g", gop, "-keyint_min", gop, "-sc_threshold", "0",
+        *VENC, "-g", gop, "-keyint_min", gop,
         "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
         "-c:a", "aac", "-b:a", "160k", "-ar", "48000", "-movflags", "+faststart", str(tmp)])
     if r.returncode != 0:
         tmp.unlink(missing_ok=True)
         sys.exit(f"Error: ffmpeg failed on {src}")
     os.replace(tmp, dest)
+
+
+def take_ranges(takes_js, margin):
+    """{src stem: [(a, b), ...]} source ranges a reel plays (takes.js from/to ± margin, merged per file)."""
+    import re
+    text = Path(takes_js).read_text(encoding="utf-8")
+    rng = {}
+    for m in re.finditer(r'src:\s*"([^"]+)",\s*from:\s*([\d.]+),\s*to:\s*([\d.]+)', text):
+        rng.setdefault(m.group(1).lower(), []).append((max(0.0, float(m.group(2)) - margin), float(m.group(3)) + margin))
+    out = {}
+    for k, v in rng.items():
+        merged = []
+        for a, b in sorted(v):
+            if merged and a <= merged[-1][1] + 2 * margin:
+                merged[-1][1] = max(merged[-1][1], b)
+            else:
+                merged.append([a, b])
+        out[k] = merged
+    return out
+
+
+def prep_ranges(src, dest, ranges, fps, tmp):
+    """Like normalize(), but only `ranges` (source s) get real picture: the output keeps the source's full
+    length (so every source time in takes.js stays valid) with black frames between the ranges and the full
+    audio. HDR ranges are tone-mapped by avconvert --start/--duration. A 10-min clip whose reel uses 1 min
+    costs ~1 min of encoding instead of ~10."""
+    dur = float(probe(src, "format=duration") or 0)
+    w, h = 1080, 1920
+    hdr = any(t in probe(src, "stream=color_transfer", "v:0") for t in ("arib-std-b67", "smpte2084"))
+    gop = str(max(1, round(fps / 2)))
+    parts, t, k = [], 0.0, 0
+    blacks = {}
+
+    def black(frames):
+        if frames not in blacks:
+            blacks[frames] = Path(tmp) / f"black{frames}.mp4"
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "lavfi", "-i", f"color=black:s={w}x{h}:r={fps}",
+                            "-frames:v", str(frames), *VENC, "-g", gop, "-pix_fmt", "yuv420p", str(blacks[frames])], check=True)
+        return blacks[frames]
+    edges = [(max(0.0, round(a * fps) / fps), min(dur, round(b * fps) / fps)) for a, b in ranges]
+    for a, b in edges + [(dur, dur)]:
+        if a - t >= 1 / fps:                                   # black gap: one encoded 1 s clip, listed again
+            n = round((a - t) * fps)                           # and again (copying is free) + a remainder clip —
+            parts += [black(fps)] * (n // fps)                 # encoding 300 s of black frames took ~75 s
+            if n % fps:
+                parts.append(black(n % fps))
+        if b - a >= 1 / fps:                                   # real picture
+            seg_src, ss = src, a
+            if hdr:
+                sdr = Path(tmp) / f"s{k:03d}.mov"
+                subprocess.run(["avconvert", "-s", str(src), "-p", "Preset1920x1080", "-o", str(sdr), "--replace",
+                                "--start", f"{a:.4f}", "--duration", f"{b - a + 0.2:.4f}"], stdin=subprocess.DEVNULL,
+                               capture_output=True, check=True)
+                seg_src, ss = sdr, 0.0
+            seg = Path(tmp) / f"p{k:03d}.mp4"
+            k += 1
+            subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-ss", f"{ss:.4f}", "-i", str(seg_src), "-an",
+                            "-vf", f"scale={w}:{h}:flags=lanczos,fps={fps},format=yuv420p", "-frames:v", str(round((b - a) * fps)),
+                            *VENC, "-g", gop, str(seg)], check=True)
+            parts.append(seg)
+            t = b
+        t = max(t, a)
+    lst = Path(tmp) / "parts.txt"
+    lst.write_text("".join(f"file '{q}'\n" for q in parts))
+    out = dest.with_name(dest.stem + ".tmp.mov")
+    subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(lst), "-i", str(src),
+                    "-map", "0:v", "-map", "1:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "160k", "-ar", "48000",
+                    "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
+                    "-movflags", "+faststart", str(out)], check=True)
+    os.replace(out, dest)
 
 
 def probe(path, entries, stream=None):
@@ -101,12 +182,18 @@ def main():
     p.add_argument("--start", type=int, default=1)
     p.add_argument("--force", action="store_true")
     p.add_argument("--fps", default="source", help="output frame rate: source (default: the original's, snapped to a whole number) or a number, e.g. 30")
+    p.add_argument("--only", type=Path, metavar="TAKES_JS", help="encode only the ranges this takes.js plays (± --margin); rest black, full audio")
+    p.add_argument("--margin", type=float, default=1.0, help="seconds of real picture kept around each --only range")
+    p.add_argument("--x264", action="store_true", help="software libx264 instead of the hardware encoder")
     p.add_argument("src_dir", nargs="?", type=Path)
     p.add_argument("media_dir", nargs="?", type=Path)
     a = p.parse_args()
     if a.fps != "source" and not a.fps.isdigit():
         p.error("--fps: 'source' or a whole number")
     rate = (lambda f: source_fps(f)) if a.fps == "source" else (lambda f: int(a.fps))
+    if a.x264:
+        VENC[:] = X264
+    only = take_ranges(a.only, a.margin) if a.only else None
 
     if a.normalize:
         for f in sorted(a.normalize.glob("*.mov")):
@@ -145,6 +232,16 @@ def main():
                     sys.exit(f"Error: sips failed on {f}")
             elif ext in PNG:
                 shutil.copyfile(f, dest)
+            elif only is not None:
+                rngs = only.get(f.stem.lower()) or only.get(name.lower())
+                if not rngs:
+                    skipped += 1
+                    continue
+                fps = rate(f)
+                prep_ranges(f, dest, rngs, fps, tmp)
+                print(f"{dest.name} ← {f.name}  ({fps} fps, {len(rngs)} range(s), {sum(b - a for a, b in rngs):.0f} s real picture)")
+                done += 1
+                continue
             else:
                 src = f
                 fps = rate(f)  # from the original: avconvert's output rate is not guaranteed
