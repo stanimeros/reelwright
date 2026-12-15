@@ -29,7 +29,7 @@ alone don't show a blink, a bad frame or text off-screen.
 
 | tool | does | use |
 |---|---|---|
-| `transcribe.py` | faster-whisper, ffmpeg decode, hallucination flags, onset-snapped first word. `--fast` = small model text-only identification (~1 s/take); default = large-v3 with word timestamps (subtitles); `--hotwords` for brand names | `<dir\|files> --out transcripts.json` (batch, resumable; fast entries upgrade in place) · `<media> --subs-out subs.json` (3-word chunks) |
+| `transcribe.py` | faster-whisper, ffmpeg decode, hallucination flags, onset-snapped first word. `--fast` = small model text-only identification (~1 s/take); default = large-v3 with word timestamps (subtitles); `--hotwords` for brand names; silence ≥ 1 s skipped by VAD (long b-roll clips cost only their talk), `--no-vad` to decode all | `<dir\|files> --out transcripts.json` (batch, resumable; fast entries upgrade in place) · `<media> --subs-out subs.json` (3-word chunks) |
 | `find_pauses.py` | padded dead-air ranges between words (safe jump cuts) | `<media> [--min 0.6] [--pad 0.08] [--json]` |
 | `music_beats.py` | tempo, beat grid, bars, energy sections, drops, loudest 15 s — for cutting/animating on the music | `<audio> [--from --to] [--fps 30] [--json] [--plot]` |
 

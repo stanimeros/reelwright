@@ -38,8 +38,14 @@ Fixes over the old transcribe_whisper.py:
     resumable) but select_takes.py ignores them; in --subs-out mode
     hallucinated chunks are dropped unless --keep-hallucinations.
 
+Silence is skipped (both passes): faster-whisper's Silero VAD drops every
+non-speech stretch ≥ 1 s before decoding (400 ms padding kept around speech,
+so first/last syllables are untouched; timestamps stay on the original
+timeline). A 10-min b-roll clip with 2 min of talk costs ~2 min, not 10.
+--no-vad decodes everything (e.g. singing / music the VAD misses).
+
 Options: --fast, --lang el (or auto), --model large-v3 (small with --fast),
-         --device cpu, --compute int8, --threads 8, --chunk 3, --min-dur 1.2, --force
+         --device cpu, --compute int8, --threads 8, --chunk 3, --min-dur 1.2, --force, --no-vad
 """
 import argparse
 import sys
@@ -116,8 +122,12 @@ def flags_for(text, words, dur, db, lv, min_dur):
     return flags
 
 
-def run(model, path, lang, fast=False, hotwords=None):
+VAD = {"min_silence_duration_ms": 1000, "speech_pad_ms": 400}
+
+
+def run(model, path, lang, fast=False, hotwords=None, vad=True):
     audio = A.load_audio(path)
+    skip = {"vad_filter": True, "vad_parameters": VAD} if vad else {}
     db = A.envelope_db(audio)
     lv = A.Levels(db)
     onset = A.speech_onset(db, lv)
@@ -125,10 +135,10 @@ def run(model, path, lang, fast=False, hotwords=None):
     used = lang
     if fast:
         segments, info = model.transcribe(audio, language=lang, beam_size=1, without_timestamps=True,
-                                          condition_on_previous_text=False, hotwords=hotwords)
+                                          condition_on_previous_text=False, hotwords=hotwords, **skip)
         text = " ".join(seg.text.strip() for seg in segments).strip()
         return text, [], dur, onset, db, lv, (info.language if lang is None else lang)
-    segments, info = model.transcribe(audio, language=lang, word_timestamps=True, hotwords=hotwords)
+    segments, info = model.transcribe(audio, language=lang, word_timestamps=True, hotwords=hotwords, **skip)
     words = []
     for seg in segments:
         for w in seg.words or []:
@@ -167,6 +177,7 @@ def main():
     p.add_argument("--min-dur", type=float, default=1.2, help="takes shorter than this are flagged")
     p.add_argument("--force", action="store_true", help="re-transcribe files already in --out")
     p.add_argument("--keep-hallucinations", action="store_true")
+    p.add_argument("--no-vad", action="store_true", help="decode silence too (default: VAD skips it)")
     a = p.parse_args()
     lang = None if a.lang in ("auto", "") else a.lang
     if a.fast and a.subs_out:
@@ -201,7 +212,7 @@ def main():
 
     for n, f in enumerate(todo, 1):
         print(f"[{n}/{len(todo)}] {f.name}", file=sys.stderr)
-        text, words, dur, onset, db, lv, used_lang = run(model, f, lang, a.fast, a.hotwords)
+        text, words, dur, onset, db, lv, used_lang = run(model, f, lang, a.fast, a.hotwords, not a.no_vad)
         flags = flags_for(text, words, dur, db, lv, a.min_dur)
         if a.subs_out:
             subs = chunk(words, a.chunk)
