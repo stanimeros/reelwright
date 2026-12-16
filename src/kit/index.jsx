@@ -15,6 +15,7 @@
 //   social     CommentCard                             — IG-style "reply to comment" sticker over footage
 //   grade      GradeFilters / gradeFilter / Vignette    — per-take color correction (grade_footage.py → grade.js)
 //   backdrop   GlowOrbs / DotGrid / Dust / Burst / FlowLines / Grain / SweepWipe — background motion for locked-off scenes (light blobs, sliding grid, specks, hit particles, flow-field trails, film grain) + a band-sweep transition over a cut
+//   track      TrackShot / trackAt                    — zoom that follows a small object (path from tools/video/track_object.py)
 //   device     Phone / ScrollPage / scrollAt / phoneScreenW — phone mockup + full-page screenshot scrolled with brake stops (website reels)
 //   fx         TalkCamera / FxOverlays / FootageFxContext — face zooms on words, jump-cut punch, @remotion/effects WebGL looks (leak, zoom blur, chroma, shine, glow, glitch)
 // Client look (fonts, logo, colors) stays in src/<client>/widgets/.
@@ -35,3 +36,4 @@ export * from "./grade";
 export * from "./fx";
 export * from "./device";
 export * from "./backdrop";
+export * from "./track";

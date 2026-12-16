@@ -173,7 +173,7 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
           const V = VISUALS[g.key];
           const cue = wordCues(SUBS[g.key], g.parts, fps);
           return (
-            <Sequence key={g.startF} from={g.startF} durationInFrames={g.durF}>
+            <Sequence key={g.startF} from={g.startF} durationInFrames={g.durF} premountFor={fps}>
               <CutawayIn enter={g.enter} fps={fps} bg={look.cutawayBg}>
                 <V durF={g.durF} cue={cue} />
               </CutawayIn>

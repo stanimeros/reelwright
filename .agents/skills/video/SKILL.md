@@ -31,6 +31,7 @@ venv is broken (moved repo, missing module) run `bash tools/video/setup_env.sh` 
 | **see** a video without playing it | `contact_sheet.py <video> [--scenes] [--at …]` → read the JPG |
 | **see** a whole folder of footage, sort it | `index_footage.py <dir>` → read `_index/overview_p*.jpg`, then `--label <file> "…"` |
 | **see** where a jump cut is clean | `cut_sheet.py <media> --words <transcripts/subs>` (pauses) or `--cuts "a-b,t"` |
+| **follow** a small moving thing (drone, ball) that is a dot in the frame | `track_object.py <video> --from --to --start X,Y --out … --sheet …` (still camera only; open the sheet) → kit `<TrackShot path={…} zoom={[[0, 1.3], [16, 2]]} />` |
 | **see** my composition | `render_frames.py --comp <id> --out <dir> --sheet <frames…>` (→ one labeled `sheet.jpg`) / `npx remotion still` |
 | **hear** what is said (identify takes) | `transcribe.py --fast <dir> --out transcripts.json` (~1 s/take) |
 | **hear** exact words for subtitles | `transcribe.py <files> --out …` (deep, word timestamps) or `--subs-out` |
