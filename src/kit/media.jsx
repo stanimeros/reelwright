@@ -110,6 +110,39 @@ export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) 
   );
 }
 
+// FitShot — someone else's clip (a landscape video, a screen recording) shown WHOLE inside a box
+// instead of cover-cropped: scaled to fit (contain) and centered, on a plain background. `crop`
+// (fractions of the source frame) keeps only one region of it — e.g. one panel of a split UI.
+// Reaction reels: the viral clip in the top half without cutting its sides off.
+//   <FitShot src="c/clips/X/media/refs/demo.mov" size={[1080, 608]} from={2.5} box={{ w: 1080, h: 960 }} />
+//   <FitShot … crop={{ x: 0.6, y: 0.15, w: 0.38, h: 0.55 }} pad={40} />
+// size = the source's pixel size (ffprobe), from = source seconds, volume 0 = muted, offsetY shifts it
+// inside the box (e.g. below a platform's top UI).
+export function FitShot({ src, size, from = 0, speed = 1, volume = 0, box = { w: 1080, h: 960 }, crop, pad = 0, offsetY = 0, bg = "#111", radius = 0, filter }) {
+  const { fps } = useVideoConfig();
+  const c = crop ?? { x: 0, y: 0, w: 1, h: 1 };
+  const [sw, sh] = size;
+  const s = Math.min((box.w - 2 * pad) / (c.w * sw), (box.h - 2 * pad) / (c.h * sh));
+  const vw = c.w * sw * s, vh = c.h * sh * s;
+  const left = (box.w - vw) / 2, top = (box.h - vh) / 2 + offsetY;
+  return (
+    <AbsoluteFill style={{ background: bg, overflow: "hidden" }}>
+      <div style={{ position: "absolute", left, top, width: vw, height: vh, overflow: "hidden", borderRadius: radius }}>
+        {/* @remotion/media <Video> (WebCodecs): precise, fast seeks and buffer-aware by default — a split
+            screen plays two videos at once and OffthreadVideo's <video> tags stall the Studio preview */}
+        <Video
+          src={staticFile(src)}
+          trimBefore={Math.round(from * fps)}
+          playbackRate={speed}
+          volume={volume}
+          muted={!volume}
+          style={{ position: "absolute", width: sw * s, height: sh * s, left: -c.x * sw * s, top: -c.y * sh * s, maxWidth: "none", filter }}
+        />
+      </div>
+    </AbsoluteFill>
+  );
+}
+
 // Every shot of a buildTimeline() result in its own premounted Sequence.
 // renderOver(shot) draws on top of each shot (subtitles, labels...).
 export function ShotTrack({ shots, dir, fit, defaultVolume, renderOver }) {
