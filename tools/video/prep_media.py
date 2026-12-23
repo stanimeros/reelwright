@@ -106,7 +106,7 @@ def prep_ranges(src, dest, ranges, fps, tmp):
     audio. HDR ranges are tone-mapped by avconvert --start/--duration. A 10-min clip whose reel uses 1 min
     costs ~1 min of encoding instead of ~10."""
     dur = float(probe(src, "format=duration") or 0)
-    w, h = 1080, 1920
+    w, h = out_size(src)
     hdr = any(t in probe(src, "stream=color_transfer", "v:0") for t in ("arib-std-b67", "smpte2084"))
     gop = str(max(1, round(fps / 2)))
     parts, t, k = [], 0.0, 0
@@ -149,6 +149,16 @@ def prep_ranges(src, dest, ranges, fps, tmp):
                     "-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709",
                     "-movflags", "+faststart", str(out)], check=True)
     os.replace(out, dest)
+
+
+def out_size(src):
+    """1080 wide, the source's DISPLAY aspect kept (rotation tag applied): a vertical iPhone clip → 1080×1920, a
+    landscape screen/laptop recording → 1080×608 (it used to be stretched to 1920 tall)."""
+    sw, sh = (int(x) for x in probe(src, "stream=width,height", "v:0").split(",")[:2])
+    rot = probe(src, "stream_side_data=rotation", "v:0").split("\n")[0].strip()
+    if rot and abs(int(float(rot))) % 180 == 90:
+        sw, sh = sh, sw
+    return 1080, max(2, round(1080 * sh / sw / 2) * 2)
 
 
 def probe(path, entries, stream=None):

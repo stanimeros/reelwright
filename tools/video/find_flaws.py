@@ -21,6 +21,13 @@ times drift exactly around hesitations — an automatic word-based «εεε» cu
   opener      a take that starts with «λοιπόν / οπότε / ουσιαστικά / δηλαδή»
   hidden      voice with no aligned word on it (words whisper missed?)
   no-face / blur / jolt   picture: face out of frame ≥ 0.6 s, focus hunt, a bump
+  eyes-off    a glance at the script WITHOUT a head tilt: the eye area differs from the take's usual (lens) look —
+          kit-free, per take (eyes_off). Usually in the air at an edge → trim; mid-speech → another pass.
+  look-down   eyes off the lens ≥ 0.25 s — reading the script on the laptop: the face box sits ≥ 3 % of the
+          frame height lower than the usual eye-line (25th percentile over all the reel's takes: one camera setup) AND
+          ≥ 3 % smaller than usual (the head tilts away; leaning in lowers the box too but makes it bigger). `cut`
+          holds the suggested cut (to the take's edge when the look touches it): a look at an edge is usually
+          in the air before/after the line → apply it; one in the middle of speech → pick another passage.
 To apply a review item, set "fix": "cut" + "cut": [a, b] and "manual": true — manual entries survive a re-run.
 """
 import argparse
@@ -181,7 +188,12 @@ def visual_flaws(take, fps=5, width=270):
         return []
     fr = buf[: n * width * h].reshape(n, h, width)
     ts = take["from"] + np.arange(n) / fps
-    faces = np.array([len(_face.detectMultiScale(f, 1.15, 5, minSize=(width // 7, width // 7))) > 0 for f in fr])
+    boxes = [_face.detectMultiScale(f, 1.15, 5, minSize=(width // 7, width // 7)) for f in fr]
+    faces = np.array([len(b) > 0 for b in boxes])
+    # face top (share of the frame height) for the look-down check, decided across the whole recording in main()
+    big = [max(b, key=lambda r: r[2]) if len(b) else None for b in boxes]
+    take["_eyes"] = (ts, np.array([r[1] / h if r is not None else np.nan for r in big]),
+                     np.array([r[3] / h if r is not None else np.nan for r in big]), fps)
     sharp = np.array([cv2.Laplacian(f, cv2.CV_64F).var() for f in fr])
     diff = np.r_[0, np.abs(np.diff(fr.astype(np.int16), axis=0)).mean(axis=(1, 2)) / 2.55]
     out = []
@@ -215,6 +227,96 @@ def visual_flaws(take, fps=5, width=270):
 
 
 # ── sheet ───────────────────────────────────────────────────────────────────────────────────
+def eyes_off(take, fps=10, width=540, min_len=0.2):
+    """Eyes off the lens WITHOUT a head tilt (a glance down at the script): the eye area (face box 22–50 % high,
+    64×24, contrast-normalized) compared with the take's median eye area (= looking at the lens most of the
+    time). Speech jitter stays ≤ ~0.35; a glance is 0.45–0.6. Threshold per take: max(0.40, median + 3 σ of
+    the calm 80 %). Blinks are shorter than min_len."""
+    meta = F.probe(take["media"])
+    h = max(2, int(round(width * (meta["h"] or 16) / (meta["w"] or 9) / 2)) * 2)
+    r = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{take['from']:.3f}", "-t", f"{take['to'] - take['from']:.3f}",
+                        "-i", str(take["media"]), "-an", "-vf", f"fps={fps},scale={width}:{h},format=gray", "-f", "rawvideo", "-"],
+                       capture_output=True)
+    buf = np.frombuffer(r.stdout, np.uint8)
+    n = len(buf) // (width * h)
+    if n < 5:
+        return []
+    fr = buf[: n * width * h].reshape(n, h, width)
+    ts = take["from"] + np.arange(n) / fps
+    bands = []
+    for f in fr:
+        b = _face.detectMultiScale(f, 1.15, 5, minSize=(width // 6, width // 6))
+        if not len(b):
+            bands.append(None)
+            continue
+        x, y, w, hh = max(b, key=lambda q: q[2])
+        band = cv2.resize(f[y + int(0.22 * hh): y + int(0.5 * hh), x + int(0.1 * w): x + int(0.9 * w)], (64, 24)).astype(np.float32)
+        bands.append((band - band.mean()) / (band.std() + 1e-6))
+    played = [i for i in range(n) if bands[i] is not None and not any(a <= ts[i] < b for a, b in take["cuts"])]
+    if len(played) < 5:
+        return []
+    ref = np.median(np.stack([bands[i] for i in played]), axis=0)
+    d = np.full(n, np.nan)
+    for i in played:
+        d[i] = float(np.abs(bands[i] - ref).mean())
+    vals = d[played]
+    calm = vals[vals < np.percentile(vals, 80)]
+    thr = max(0.40, float(np.median(vals) + 3 * np.std(calm)))
+    off = np.nan_to_num(d, nan=0) >= thr
+    out, k = [], 0
+    while k < n:
+        if not off[k]:
+            k += 1
+            continue
+        j = k
+        while j < n and off[j]:
+            j += 1
+        s, e = float(ts[k]), float(ts[j - 1]) + 1 / fps
+        if e - s >= min_len:
+            cs = take["from"] if s - take["from"] < 0.3 else s
+            ce = take["to"] if take["to"] - e < 0.3 else e
+            edge = "start" if cs == take["from"] else "end" if ce == take["to"] else "middle"
+            out.append({"kind": "eyes-off", "fix": "review", "why": f"eyes off the lens {e - s:.1f} s ({edge}, {np.nanmax(d[k:j]):.2f} vs ≤ {thr:.2f})",
+                        "start": round(s, 2), "end": round(e, 2), "cut": [round(cs, 2), round(ce, 2)]})
+        k = j
+    return out
+
+
+LOOK_DOWN = 0.03    # face top this much (share of frame height) below the usual eye-line = looking at the laptop…
+LOOK_SHRINK = 0.97  # …and the face box ≤ 97 % of its usual height (tilted away; measured: 0.167 → 0.150)
+
+
+def look_down(take, same_media, min_len=0.25):
+    if "_eyes" not in take:
+        return []
+    ys = np.concatenate([u["_eyes"][1] for u in same_media if "_eyes" in u])
+    hs = np.concatenate([u["_eyes"][2] for u in same_media if "_eyes" in u])
+    ys, hs = ys[~np.isnan(ys)], hs[~np.isnan(hs)]
+    if len(ys) < 5:
+        return []
+    base, base_h = float(np.percentile(ys, 25)), float(np.median(hs))
+    ts, y, hh, fps = take["_eyes"]
+    # lower AND smaller: the head tilts away from the lens (leaning in also lowers the box, but makes it bigger)
+    down = (np.nan_to_num(y, nan=0) > base + LOOK_DOWN) & (np.nan_to_num(hh, nan=9) < base_h * LOOK_SHRINK)
+    out, k, n = [], 0, len(ts)
+    while k < n:
+        if not down[k]:
+            k += 1
+            continue
+        j = k
+        while j < n and down[j]:
+            j += 1
+        s, e = float(ts[k]), float(ts[j - 1]) + 1 / fps
+        if e - s >= min_len:
+            cs = take["from"] if s - take["from"] < 0.3 else s
+            ce = take["to"] if take["to"] - e < 0.3 else e
+            edge = "start" if cs == take["from"] else "end" if ce == take["to"] else "middle"
+            out.append({"kind": "look-down", "fix": "review", "why": f"eyes off the lens {e - s:.1f} s ({edge}, +{(np.nanmax(y[k:j]) - base) * 100:.1f} %)",
+                        "start": round(s, 2), "end": round(e, 2), "cut": [round(cs, 2), round(ce, 2)]})
+        k = j
+    return out
+
+
 def sheet(flaws, db_of, words_of, out_dir, per_page=6, width=270):
     out_dir.mkdir(parents=True, exist_ok=True)
     pages = []
@@ -268,6 +370,10 @@ def main():
         covered = [tuple(f["cut"]) for f in found] + noise + t["cuts"]
         found += word_notes(t, words_for(transcripts, t["media"]), db, lv, covered)
         found += visual_flaws(t)
+        found += eyes_off(t)
+        t["_found"] = found
+    for t in takes:
+        found = t.pop("_found") + look_down(t, takes)
         for f in found:
             if not any(c0 <= f["start"] and f["end"] <= c1 for c0, c1 in t["cuts"]):  # already removed
                 flaws.append({"code": t["code"], "src": t["src"], **f, "_media": t["media"]})

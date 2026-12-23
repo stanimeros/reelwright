@@ -2,7 +2,7 @@
 // new format is assembled from parts instead of rewritten:
 //   timeline   buildTimeline / groupShots / shotFrames  — shots → frames
 //   media      Shot / ShotTrack / FitShot               — video + photo (Ken Burns), premounted; FitShot = a clip shown whole (contain, crop)
-//   subtitles  Subtitles / ShotSubtitles / activeChunk / wordCues — word-highlighted captions, word → frame cues
+//   subtitles  Subtitles / ShotSubtitles / activeChunk / wordCues / mergeChunks — word-highlighted (or plain) captions, word → frame cues, caption-sized chunks
 //   text       AccentText / PopIn / Typewriter / CountUp / BlurWords (blur-slide word reveal, *accent* font) / SplitText (letter-by-letter: rise, scatter, flip, pop, decode, type) / rgbSplit / makeWordPops (quick word-timed pops, top or `bottom` anchored) / HeldCard / CardSequence + stepOn (readable cards held until the next one, steps lighting up on their words)
 //   audio      Sfx / Music (montage song: fade, duck)
 //   sounds     SOUNDS / soundSrc / warnRepeatedSfx       — sound effects by meaning: <Sfx src="ding" />
@@ -17,6 +17,7 @@
 //   backdrop   GlowOrbs / DotGrid / Dust / Burst / FlowLines / Grain / SweepWipe — background motion for locked-off scenes (light blobs, sliding grid, specks, hit particles, flow-field trails, film grain) + a band-sweep transition over a cut
 //   track      TrackShot / trackAt                    — zoom that follows a small object (path from tools/video/track_object.py)
 //   device     Phone / ScrollPage / scrollAt / phoneScreenW — phone mockup + full-page screenshot scrolled with brake stops (website reels); StoreBadge — App Store / Google Play button for app CTAs
+//   imageboard makeImageBoard                        — a picture per line (photo / muted clip / JSX), cut in on its word, slow push-in; the board of a "pictures on top, face below" reel
 //   fx         TalkCamera / FxOverlays / FootageFxContext — face zooms on words, jump-cut punch, @remotion/effects WebGL looks (leak, zoom blur, chroma, shine, glow, glitch)
 // Client look (fonts, logo, colors) stays in src/<client>/widgets/.
 export * from "./timeline";
@@ -37,3 +38,4 @@ export * from "./fx";
 export * from "./device";
 export * from "./backdrop";
 export * from "./track";
+export * from "./imageboard";

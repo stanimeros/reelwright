@@ -21,7 +21,7 @@
 //   through the hook take); gets
 //   ({ durF, cue, at }) where cue(code, word) → frame inside the span and
 //   at(code) → the frame that code starts.
-// board: { Component, from, to, half?: [codes], seamY = 900, shift = 470, rampF = 9 } — ONE visual
+// board: { Component, from, to, half?: [codes], seamY = 900, shift = 470, rampF = 9, seam = true } — ONE visual
 //   that keeps growing through a run of codes (an explainer diagram under a voice-over), instead of
 //   a new cutaway per code. It is opaque: those takes play audio-only, except the `half` codes, where
 //   the board shrinks to the top (y 0–seamY, yellow seam) and the talking take shows below it,
@@ -29,7 +29,11 @@
 //   The board grows back over the last rampF frames of a half take, so a voice-over take's
 //   picture never shows (a half take that ends the board just cuts). Gets
 //   ({ durF, cue, at, split, seamY }) — cue/at as for spans, split(frame) → 0 full … 1 half, so
-//   the drawing can re-flow into the top half. Users: stanimeros 20261027.
+//   the drawing can re-flow into the top half. seam: false = no yellow line (pictures right on the
+//   footage). zoom: the footage's scale while split (with shift: the face lower and closer, frame still full —
+//   (zoom − 1) · 960 ≥ shift). clear: true = no board background or clip — the Component draws floating things
+//   over the whole footage (makeImageBoard card mode). A picture per line on top (kit makeImageBoard): every code in `half`. Users: stanimeros
+//   20261027, 20261223.
 // grades: GRADE from tools/video/grade_footage.py (grade.js) — per-take color
 //   correction (kit GradeFilters), replaces look.filter on graded takes; + look.vignette.
 // camera: { punch, keys, fx } — kit TalkCamera on the talking footage, timed to words:
@@ -49,7 +53,7 @@ import { AbsoluteFill, Sequence, useCurrentFrame } from "remotion";
 import { AccentText } from "./text";
 import { FadeOut } from "./layout";
 import { SPRINGS, lerp, sp } from "./motion";
-import { ShotSubtitles, wordCues } from "./subtitles";
+import { ShotSubtitles, mergeChunks, wordCues } from "./subtitles";
 import { ShotTrack } from "./media";
 import { buildTimeline, groupShots } from "./timeline";
 import { GradeFilters, Vignette, gradeFilter } from "./grade";
@@ -69,6 +73,7 @@ export const CUTAWAY_LOOK = {
   subSize: 54,
   cutawayBg: "#0b0b0b", // = the visuals' background edge color
   // subPill: subtitle background (kit SUB_STYLE.pill) — set a solid one when the board/visuals are light
+  // subStyle: any other kit SUB_STYLE keys (color, weight, shadow, pill: null = no pill) — vary the subtitle look per reel
 };
 
 // x 140–940: the right rail's 140 px mirrored, so the title is centered on 540
@@ -104,7 +109,9 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
   const look = { ...CUTAWAY_LOOK, ...lookIn };
   const K = fps / 30; // hand-written frame counts are 30 fps frames
   const fadeF = Math.round(look.fadeF * K);
-  const subStyle = { font: look.subFont, accent: look.accent, size: look.subSize, ...(look.subPill && { pill: look.subPill }) };
+  // look.subMerge {maxWords, maxChars, maxGap}: caption-sized chunks (kit mergeChunks) — display only, cues keep SUBS
+  const SHOWN = look.subMerge ? Object.fromEntries(Object.entries(SUBS).map(([k, v]) => [k, mergeChunks(v, look.subMerge)])) : SUBS;
+  const subStyle = { font: look.subFont, accent: look.accent, size: look.subSize, ...(look.subPill && { pill: look.subPill }), ...look.subStyle };
   const boardCodes = board ? codes.slice(codes.indexOf(board.from), codes.indexOf(board.to) + 1) : [];
   if (board && (!codes.includes(board.from) || !codes.includes(board.to) || !boardCodes.length)) throw new Error(`board ${board.from}→${board.to}: code not in this reel`);
   const halfCodes = new Set((board?.half ?? []).filter((c) => boardCodes.includes(c)));
@@ -165,7 +172,7 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
     return (
       <AbsoluteFill style={{ background: "#000" }}>
         {grades && <GradeFilters grades={grades} />}
-        {brd ? <FootageShift splitAt={brd.splitAt} shift={brd.shift}>{footage}</FootageShift> : footage}
+        {brd ? <FootageShift splitAt={brd.splitAt} shift={brd.shift} zoom={brd.zoom}>{footage}</FootageShift> : footage}
         {look.vignette > 0 && <Vignette strength={look.vignette} />}
         <FxOverlays fx={camFx} />
         {camFx.filter((e) => e.sfx).map((e, i) => <Sfx key={`fx-${i}`} src={e.sfx} at={e.f} from={e.sfxFrom ?? 0} db={e.db} />)}
@@ -202,10 +209,10 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
           <Sequence key={`sub-${s.startF}`} from={s.startF} durationInFrames={s.durF} layout="none">
             {halfCodes.has(s.code) ? (
               <SeamSubtitles brd={brd} startF={s.startF}>
-                {(position) => <ShotSubtitles chunks={SUBS[s.code]} shot={s} style={subStyle} position={position} />}
+                {(position) => <ShotSubtitles chunks={SHOWN[s.code]} shot={s} style={subStyle} position={position} />}
               </SeamSubtitles>
             ) : (
-              <ShotSubtitles chunks={SUBS[s.code]} shot={s} style={subStyle} position={look.subPos} />
+              <ShotSubtitles chunks={SHOWN[s.code]} shot={s} style={subStyle} position={look.subPos} />
             )}
           </Sequence>
         ))}
@@ -223,7 +230,7 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
 
 // ── board (see the header) ────────────────────────────────────────────────
 const smooth = (t) => t * t * (3 - 2 * t);
-function makeBoard({ Component, half = [], seamY = 900, shift = 470, rampF = 9 }, groups, halfCodes, groupOf, SUBS, fps) {
+function makeBoard({ Component, half = [], seamY = 900, shift = 470, zoom = 1, clear = false, rampF = 9, seam = true }, groups, halfCodes, groupOf, SUBS, fps) {
   const startF = groups[0].startF;
   const endF = groups.at(-1).startF + groups.at(-1).durF;
   // contiguous half takes → one range; no grow-back when the range ends the board (it just cuts)
@@ -246,14 +253,15 @@ function makeBoard({ Component, half = [], seamY = 900, shift = 470, rampF = 9 }
     const g = groupOf(code);
     return g ? at(code) + wordCues(SUBS[code], g.parts, fps)(word, nth, fallback - at(code)) : fallback;
   };
-  return { Component, startF, durF: endF - startF, splitAt, seamY, shift, at, cue };
+  return { Component, startF, durF: endF - startF, splitAt, seamY, shift, zoom, clear, seam, at, cue };
 }
 
-function FootageShift({ splitAt, shift, children }) {
+function FootageShift({ splitAt, shift, zoom = 1, children }) {
   const f = useCurrentFrame();
   const s = splitAt(f);
   if (!s) return children;
-  return <AbsoluteFill style={{ transform: `translateY(${s * shift}px)` }}>{children}</AbsoluteFill>;
+  // zoom > 1 keeps the frame full while the face moves down (needs (zoom - 1) · 960 ≥ shift, else the top shows black)
+  return <AbsoluteFill style={{ transform: `translateY(${s * shift}px) scale(${1 + s * (zoom - 1)})` }}>{children}</AbsoluteFill>;
 }
 
 // half takes: subtitles ride just under the seam while the board shrinks / grows
@@ -270,10 +278,10 @@ function BoardFrame({ brd, bg, accent }) {
   const split = (lf) => brd.splitAt(brd.startF + lf);
   return (
     <AbsoluteFill>
-      <AbsoluteFill style={{ background: bg, clipPath: s ? `inset(0 0 ${1920 - h}px 0)` : undefined }}>
+      <AbsoluteFill style={{ background: brd.clear ? undefined : bg, clipPath: s && !brd.clear ? `inset(0 0 ${1920 - h}px 0)` : undefined }}>
         <brd.Component durF={brd.durF} cue={brd.cue} at={brd.at} split={split} seamY={brd.seamY} />
       </AbsoluteFill>
-      {s > 0 && <div style={{ position: "absolute", left: 0, right: 0, top: h - 3, height: 6, background: accent, opacity: s }} />}
+      {s > 0 && brd.seam && <div style={{ position: "absolute", left: 0, right: 0, top: h - 3, height: 6, background: accent, opacity: s }} />}
     </AbsoluteFill>
   );
 }
