@@ -70,6 +70,7 @@ export const CUTAWAY_LOOK = {
   fadeF: 3, // ≈ the 0.08 s pad make_takes leaves after the voice decays
   // chest height on the talking shots; bottom 520 clears IG (380) and TikTok (480) UI
   subPos: { bottom: 520 },
+  // subPosOf: { CODE: position } = another place for one take (e.g. on the seam of a half-and-half visual)
   subSize: 54,
   cutawayBg: "#0b0b0b", // = the visuals' background edge color
   // subPill: subtitle background (kit SUB_STYLE.pill) — set a solid one when the board/visuals are light
@@ -212,7 +213,7 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
                 {(position) => <ShotSubtitles chunks={SHOWN[s.code]} shot={s} style={subStyle} position={position} />}
               </SeamSubtitles>
             ) : (
-              <ShotSubtitles chunks={SHOWN[s.code]} shot={s} style={subStyle} position={look.subPos} />
+              <ShotSubtitles chunks={SHOWN[s.code]} shot={s} style={subStyle} position={look.subPosOf?.[s.code] ?? look.subPos} />
             )}
           </Sequence>
         ))}
