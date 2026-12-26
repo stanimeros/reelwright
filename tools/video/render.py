@@ -35,6 +35,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
+import _heavy  # noqa: E402
 from _paths import ROOT  # noqa: E402
 from normalize_audio import normalize  # noqa: E402
 
@@ -62,6 +63,7 @@ def main():
     p.add_argument("--no-check", action="store_true")
     p.add_argument("--dry-run", action="store_true")
     a = p.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
     sys.stdout.reconfigure(line_buffering=True)  # keep our lines in order with npx/ffmpeg output
 
     os.chdir(ROOT)

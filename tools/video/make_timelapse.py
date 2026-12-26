@@ -34,6 +34,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
+import _heavy  # noqa: E402
 import _frames  # noqa: E402
 
 
@@ -85,6 +86,7 @@ def main():
     ap.add_argument("--map", type=Path)
     ap.add_argument("--sheet", type=Path)
     a = ap.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
 
     trims = parse_trims(a.trim)
     cuts = {}

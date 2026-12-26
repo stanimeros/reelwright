@@ -54,6 +54,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
+import _heavy  # noqa: E402
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -212,6 +213,7 @@ def main():
     p.add_argument("--wb", type=float, default=0.6, help="white balance strength 0–1 (default 0.6)")
     p.add_argument("--sheet", type=Path, help="before/after sheet (default grade_sheet.jpg next to --js)")
     a = p.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
 
     if a.takes:
         items = takes_from_js(a.takes)

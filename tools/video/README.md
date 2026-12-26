@@ -22,8 +22,9 @@ alone don't show a blink, a bad frame or text off-screen.
 | `track_object.py` | the path of one small moving object (drone, ball, pet) in locked-off footage → JSON for kit `TrackShot`, which zooms in and follows it | `<video> --from --to --start X,Y --out track.json [--ignore x0,y0,x1,y1] [--sheet]` |
 | `index_footage.py` | catalogue a whole folder (video + photos): duration, orientation, speech %, big-face %, motion, scene changes, per-file strip + overview pages; labels you assign are kept | `<dir> [--transcribe] [--hotwords]` · `<dir> --label <file> "beach, sunset"` |
 | `cut_sheet.py` | every cut candidate (the pauses, or `--cuts` you give) as a row: frames before/OUT/IN/after, words either side, voice envelope with the cut shaded, jump score | `<media> [--words transcripts.json\|subs.json] [--cuts "2.4-3.1,7.5"] [--min 0.6]` |
-| `render_frames.py` | stills of a composition at given frames (layout check) | `--comp <id> --out <dir> <frames…>` · `--sheet` (one labeled grid JPG) · `--dry-run` |
-| `check_studio.py <comp-id>…` | play compositions in the running Studio (headless Chrome) and report preview-only crashes/console errors — after a Remotion upgrade or a kit change |
+| `render_frames.py` | stills of a composition at given frames (layout check) | `--comp <id> --out <dir> <frames…>` · `--sheet` (one labeled grid JPG) · `--entry` (a file that registers only your reel); one bundle for all frames, so ask for them in one call |
+| `check_studio.py <id>… [--fix] [--full]` | fast check that the Studio preview plays (~15 s per reel): errors, stalls, frames shown per second, footage without a light copy, black footage inside a take. `--fix` makes the light copies first; `--full` plays the whole reel in real time |
+| `make_proxies.py <media dir or file>…` | light 540 px copies in `media/_preview/`, played only by the Studio preview (kit `previewSrc`); renders and stills use the originals |
 | `check_export.py` | pre-publish QA: text inside IG/TikTok/Meta UI zones (Apple Vision text boxes) + side edges, loudness (−14 LUFS target) / true peak / clipping / dead air, black & frozen frames, format. Prints WARN lines + a sheet of flagged frames. `render.py` runs it after every render; on stills it checks layout before rendering | `<mp4> [--platform ig\|tiktok\|meta\|all] [--strict]` · `<still.png\|dir>` |
 
 ## Listen (speech, pauses, music)
@@ -48,6 +49,7 @@ alone don't show a blink, a bad frame or text off-screen.
 | `make_takes.py` | `takes.js` (audio-measured `from`/`to` per code) + `subs/<CODE>.json` + `subs/index.js`; a keep.tsv row may carry a `<start>-<end>` range to take one line out of a continuous voice-over read; pauses ≥ 0.5 s inside a take become `cuts: [[a, b]]` (jump-cut, `buildTimeline` plays the parts back to back); `--flaws` applies find_flaws.py's cuts (held-vowel trims go to `trims: [[a, b]]`) and rewrites those subs; subtitles are transcribed from each take's own audio (cached `slices.json`) and chunked as phrases; hesitations («εεε») never open/close a take nor show in subtitles | `--transcripts --keep --media --out <src comp dir> [--fixes fixes.json] [--flaws flaws.json] [--cut-pauses 0.5] [--cut-pad 0.1] [--retime] [--force-subs]` |
 | `find_flaws.py` | bad moments inside the kept takes: look-downs (eyes off the lens reading the script — head tilt: face box lower and smaller than the reel's usual eye-line; eyes-only glance: the eye area differs from the take's usual lens look; suggested `cut`), hesitations, restarts (first attempt cut, last kept), held sounds («εεε», «ααα», drawn vowels — from the sound, `_audio.held_runs`), noise (throat-clears), untranscribed sounds → `fix: cut`; `"manual": true` entries survive a re-scan; drawn-out words, low-confidence words, face out of frame, blur, jolts → `fix: review`; sheet = frames + voice envelope per flaw | `--takes takes.js --transcripts transcripts.json [--out flaws.json] [--sheet dir] [--pad 0.2]` · `<media> --transcripts … [--from --to]` |
 | `check_cuts.py` | verify every cut against the real voice (starts, ends, pause cuts in takes.js, frame rounding + speed); `--fix` moves bad ones; a take that starts on sound at 0 s can't be fixed — it says so (listen, drop it if the word is cut); `midEnd: true` on a take = deliberate cut inside a sentence (reported, not fixed); a pause cut ending inside speech is an error; `--breathe 0.3` first moves every edge outward through true quiet (a pause between lines, no transition needed); `--listen` hears the start/end of every played part (CTC ear, ~10 s per reel) and compares with the subtitles — a clipped last word or a fragment fails; `trims` (cuts inside a held vowel) are reported, never moved | `<takes.js\|ReelVideo*.jsx> [--fix] [--all] [--breathe 0.3]` — run after ANY cut edit, must exit 0 |
+| `check_flow.py <takes.js> --transcripts … [--order CODES]` | does the talk still flow: takes that stop inside a phrase, no air after the last word, pauses left open, trims that drop words. Reports only |
 
 ## Prepare media
 
@@ -101,9 +103,16 @@ in `src/<client>/widgets/`.
 |---|---|---|
 | `clean_old.py` | delete footage (`public/<client>/clips/<name>`) and renders (`out/<client>/<kind>/<name>`) of reels older than N days, always keeping the last K projects; folders with the same date prefix are one project. Code, briefs, screens and `public/library` stay, so old looks remain reusable. Run every few months | `[--days 60] [--keep 10] [--yes]` (dry run without `--yes`) |
 
+## One heavy job at a time (automatic)
+
+Tools that load a speech model, encode or start Chrome (`transcribe`, `make_takes`, `find_flaws`, `check_cuts`, `prep_media`,
+`grade_footage`, `index_footage`, `make_timelapse`, `track_object`, `render`, `render_frames`, `check_studio`, `check_export`) wait for each
+other through `_heavy.py` and run at low priority, whoever starts them. Any other heavy command: `run_queued.py <command…>`.
+A new heavy tool calls `_heavy.heavy()` right after `parse_args()`.
+
 ## Shared helpers (not run directly)
 
-`_venv.py` (re-exec under venv) · `_text.py` (filler words, whisper filler prompt, `norm`) · `_align.py` (forced alignment of words to the sound — Greek wav2vec2 CTC; `hear()` = the fast ear for `check_cuts --listen`) · `_audio.py`
+`_venv.py` (re-exec under venv) · `_heavy.py` (the one-at-a-time queue) · `_text.py` (filler words, whisper filler prompt, `norm`) · `_align.py` (forced alignment of words to the sound — Greek wav2vec2 CTC; `hear()` = the fast ear for `check_cuts --listen`) · `_audio.py`
 (decode, envelope, onset/decay detection, cut padding) · `_frames.py` (probe,
 frame grab, scene changes, motion, labeled grids with Greek text) · `_ocr.py`
 (Apple Vision text boxes via pyobjc for `check_export.py`) ·

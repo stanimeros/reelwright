@@ -38,6 +38,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
+import _heavy  # noqa: E402
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
@@ -267,6 +268,7 @@ def main():
     p.add_argument("--no-layout", action="store_true", help="skip the (slower) OCR text-zone check")
     p.add_argument("--min-text", type=int, default=28, help="ignore text boxes shorter than this (px at 1920 high)")
     a = p.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
     if not a.video.exists():
         sys.exit(f"error: {a.video} not found")
     platforms = ["ig", "tiktok", "meta"] if a.platform == "all" else [a.platform]

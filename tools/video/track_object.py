@@ -25,6 +25,7 @@ import sys
 from pathlib import Path
 
 import _venv  # noqa: F401  (re-exec under .venv)
+import _heavy  # noqa: E402
 import cv2
 import numpy as np
 
@@ -58,6 +59,7 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--sheet", type=Path)
     o = p.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
     meta = probe(o.video)
     b = min(o.b or meta["dur"], meta["dur"])
     h = int(round(W * meta["h"] / meta["w"] / 2)) * 2

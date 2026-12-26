@@ -10,11 +10,24 @@
 //           decode, so cuts inside it seek instantly in preview, and the
 //           picture can never show
 import { createContext, useContext, useMemo } from "react";
-import { AbsoluteFill, Img, OffthreadVideo, Sequence, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Img, OffthreadVideo, Sequence, getRemotionEnvironment, getStaticFiles, staticFile, useCurrentFrame, useVideoConfig } from "remotion";
 import { Audio, Video } from "@remotion/media";
 import { lerp } from "./motion";
 
 const PHOTO_EXT = /\.(jpe?g|png|webp|heic)$/i;
+
+// previewSrc("c/clips/X/media/a.mov") → the light copy media/_preview/a.mp4 (tools/video/make_proxies.py) while
+// PREVIEWING in Studio, when it exists and is newer than the original; renders and stills always get the original.
+// Same length and frame rate, so every time stays valid. Decoding 1080×1920 at 60 fps several times over (the
+// playing shot + the premounted next ones) is what made Studio stutter.
+let FILES;
+export function previewSrc(path) {
+  const env = getRemotionEnvironment();
+  if (!env.isStudio || env.isRendering) return staticFile(path);
+  FILES ??= new Map(getStaticFiles().map((f) => [f.name, f.lastModified]));
+  const light = path.replace(/([^/]+)\.\w+$/, "_preview/$1.mp4");
+  return staticFile(FILES.has(light) && FILES.get(light) >= (FILES.get(path) ?? 0) ? light : path);
+}
 
 // Set by kit TalkCamera: (composition frame) → @remotion/effects list for the
 // footage. Inside it, video shots render with @remotion/media <Video> (the tag
@@ -66,7 +79,7 @@ export function Shot({ shot, dir, fit = "cover", defaultVolume = 1, children }) 
       </AbsoluteFill>
     );
   }
-  const videoSrc = staticFile(/\.\w+$/.test(path) ? path : `${path}.mov`);
+  const videoSrc = previewSrc(/\.\w+$/.test(path) ? path : `${path}.mov`);
   if (shot.audioOnly) {
     return (
       <>
@@ -131,7 +144,7 @@ export function FitShot({ src, size, from = 0, speed = 1, volume = 0, box = { w:
         {/* @remotion/media <Video> (WebCodecs): precise, fast seeks and buffer-aware by default — a split
             screen plays two videos at once and OffthreadVideo's <video> tags stall the Studio preview */}
         <Video
-          src={staticFile(src)}
+          src={previewSrc(src)}
           trimBefore={Math.round(from * fps)}
           playbackRate={speed}
           volume={volume}

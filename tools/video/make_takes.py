@@ -32,6 +32,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
+import _heavy  # noqa: E402
 import json  # noqa: E402
 import re  # noqa: E402
 import subprocess  # noqa: E402
@@ -226,6 +227,7 @@ def main():
     p.add_argument("--flaws", type=Path, help="flaws.json from find_flaws.py: apply its fix=cut entries")
     p.add_argument("--hotwords", help="brand names for the per-take subtitle transcription (as transcribe.py)")
     a = p.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
 
     tr = json.loads(a.transcripts.read_text(encoding="utf-8"))
     by_stem = {}

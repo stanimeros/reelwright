@@ -41,6 +41,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
+import _heavy  # noqa: E402
 
 VIDEO = {".mov", ".mp4"}
 # Apple's hardware H.264 encoder: ~2× faster than libx264 -preset medium, 41 dB PSNR against it (visually the
@@ -196,6 +197,7 @@ def main():
     p.add_argument("src_dir", nargs="?", type=Path)
     p.add_argument("media_dir", nargs="?", type=Path)
     a = p.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
     if a.fps != "source" and not a.fps.isdigit():
         p.error("--fps: 'source' or a whole number")
     rate = (lambda f: source_fps(f)) if a.fps == "source" else (lambda f: int(a.fps))

@@ -42,6 +42,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401  (re-exec under .venv)
+import _heavy  # noqa: E402
 
 import _audio as A  # noqa: E402
 
@@ -414,6 +415,7 @@ def main():
     p.add_argument("--fix", action="store_true", help="give every edge ~0.3 s of air, then move clipped boundaries")
     p.add_argument("--all", action="store_true", help="also check shots without subs: (b-roll with audio)")
     args = p.parse_args()
+    _heavy.heavy()  # one heavy job at a time on this machine
     args.margin, args.pad, args.speed, args.fps = MARGIN, PAD, None, None
     ctx = Ctx(args)
     files = []
