@@ -112,7 +112,6 @@ def open_page(pw, args, state, headed=False, video_dir=None):
         return page, page.close
     if video_dir:
         vp = opts["viewport"]
-        sc = opts.get("device_scale_factor", 1)
         opts["record_video_dir"] = str(video_dir)
         # Playwright records at CSS px (a bigger size just pads with grey):
         # the video is a timing/motion reference — use `shot` PNGs for sharp frames.

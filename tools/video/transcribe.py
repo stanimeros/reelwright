@@ -183,7 +183,7 @@ SLICE_TRIES = ({"hallucination": True, "hot": True}, {"hallucination": False, "h
 
 
 def transcribe_slices(items, lang="el", hotwords=None, pad=0.3, model="large-v3"):
-    """transcribe_slice for many ranges: [(audio, a, b, ref_words)] → [words] per range (ref_words =
+    """Words heard in many ranges, each take on its own: [(audio, a, b, ref_words)] → [words] per range (ref_words =
     transcripts.json words of the long transcript inside the range), one whisper call each
     (model loaded once, ~5–10 s per take on the GPU, random seed fixed → the same result every run).
     Self-checked: whisper on short slices is unstable — on the 20261215 vlog every single setting broke some
@@ -235,21 +235,6 @@ def transcribe_slices(items, lang="el", hotwords=None, pad=0.3, model="large-v3"
             best = align(only, best)
         out.append([word_json(w) for w in best])
     return out
-
-
-def transcribe_slice(audio, a, b, lang="el", hotwords=None, pad=0.3, model="large-v3"):
-    """Words heard in [a, b] s of a clip, whisper on that slice ALONE (large-v3, filler prompt, no context) +
-    forced alignment — absolute times, transcripts.json word format. A short slice is transcribed far more
-    faithfully than the same words inside a 6-minute file (20261215: a repeated «αγόρασα» and an «Αυτό» the
-    long run dropped). Used by make_takes.py for each take's subtitles."""
-    t0 = max(0.0, a - pad)
-    seg = audio[int(t0 * A.SR): int((b + pad) * A.SR)]
-    words, _, _ = whisper_words(seg, model, lang, prompt=T.FILLER_PROMPT, hotwords=hotwords, vad=False)
-    for w in words:
-        w["start"], w["end"] = round(w["start"] + t0, 3), round(w["end"] + t0, 3)
-    if lang == "el" and words:
-        words = align(audio, words)
-    return [word_json(w) for w in words]
 
 
 def run(model, path, lang, fast=False, hotwords=None, vad=True, fillers=True, aligned=True, backend="auto"):
@@ -307,7 +292,7 @@ def main():
     if a.fast and a.subs_out:
         sys.exit("error: --fast has no word timestamps; it can't write --subs-out")
     # deep pass default = turbo: the long transcript only has to FIND the lines (and time the cuts after forced
-    # alignment); each take's subtitles are re-transcribed with large-v3 by make_takes (transcribe_slice)
+    # alignment); each take's subtitles are re-transcribed with large-v3 by make_takes (transcribe_slices)
     a.model = a.model or ("small" if a.fast else "large-v3-turbo")
     files = collect(a.inputs)
     do_align = not a.fast and lang == "el"

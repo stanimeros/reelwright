@@ -48,7 +48,6 @@ Safe to re-run (overwrites grade.js / the sheet only; footage is never touched).
 """
 import argparse
 import json
-import re
 import sys
 from pathlib import Path
 
@@ -59,10 +58,8 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 
 import _frames as F  # noqa: E402
-from _paths import ROOT  # noqa: E402
+import _takes as TK  # noqa: E402
 
-TAKE_RE = re.compile(r'(?P<code>\w+):\s*\{\s*src:\s*"(?P<src>[^"]+)",\s*from:\s*(?P<from>[\d.]+),\s*to:\s*(?P<to>[\d.]+)')
-MEDIA_EXT = (".mov", ".mp4", ".m4v")
 COMP_W, COMP_H, POS = 1080, 1920, (0.5, 0.4)
 TABLE_N = 33
 KNEE = 0.75
@@ -185,18 +182,12 @@ def to_comp(box, thumb_w, thumb_h, src_w, src_h):
 
 
 def takes_from_js(path):
-    text = path.read_text()
-    m = re.search(r'const MEDIA\s*=\s*"([^"]+)"', text)
-    if not m:
-        sys.exit(f"error: no `const MEDIA = \"…\"` in {path}")
-    media = ROOT / "public" / m.group(1)
     out = []
-    for t in TAKE_RE.finditer(text):
-        clip = next((p for p in sorted(media.glob(f"{t['src']}.*")) if p.suffix.lower() in MEDIA_EXT), None)
-        if clip is None:
-            print(f"  ! {t['code']}: {t['src']} not in {media} — skipped")
+    for t in TK.load(path):
+        if t["media"] is None or t["media"].suffix.lower() not in TK.VIDEO:
+            print(f"  ! {t['code']}: no footage {t['src']} — skipped")
             continue
-        out.append((t["code"], clip, float(t["from"]), float(t["to"])))
+        out.append((t["code"], t["media"], t["from"], t["to"]))
     return out
 
 

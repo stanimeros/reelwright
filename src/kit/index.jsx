@@ -3,14 +3,15 @@
 //   timeline   buildTimeline / groupShots / shotFrames  — shots → frames
 //   media      Shot / ShotTrack / FitShot               — video + photo (Ken Burns), premounted; FitShot = a clip shown whole (contain, crop)
 //   subtitles  Subtitles / ShotSubtitles / activeChunk / wordCues / mergeChunks — word-highlighted (or plain) captions, word → frame cues, caption-sized chunks
-//   text       AccentText / PopIn / Typewriter / CountUp / BlurWords (blur-slide word reveal, *accent* font) / SplitText (letter-by-letter: rise, scatter, flip, pop, decode, type) / rgbSplit / makeWordPops (quick word-timed pops, top or `bottom` anchored) / HeldCard / CardSequence + stepOn (readable cards held until the next one, steps lighting up on their words)
+//   text       AccentText / PopIn / CountUp / BlurWords (blur-slide word reveal, *accent* font) / SplitText (letter-by-letter: rise, scatter, flip, pop, decode, type) / rgbSplit / HeldCard / CardSequence + stepOn (readable cards held until the next one, steps lighting up on their words)
 //   audio      Sfx / Music (montage song: fade, duck)
 //   sounds     SOUNDS / soundSrc / warnRepeatedSfx       — sound effects by meaning: <Sfx src="ding" />
-//   layout     REEL / SAFE / Split / FadeOut / Flash / FitInto / BlurPatch (feathered blur over a region or a graduated band)
+//   layout     REEL / SAFE / Split / FadeOut / FitInto / BlurPatch (feathered blur over a region or a graduated band)
 //   fonts      loadLibraryFonts — @font-face from public/library/fonts, render waits for glyphs
 //   motion     sp / lerp / SPRINGS / CLAMP / srcTime / beatPulse / nearestBeat
 //   camera     cameraAt / Camera / focus / blendCams / EASE_SMOOTH — keyframed push-ins, 3D tilts, parallax (product shots)
 //   cutaway    makeCutawayReel / CUTAWAY_LOOK          — full-screen talking reel: takes + cutaway visuals + overlays + growing board (half screen) + subtitles
+//   talkcards  makeTalkCardsReel                     — LOCKED format "talking + cards": takes + a list of cards on their words; layout, timing, sounds fixed
 //   feed       makeBubbleFeed / readSeconds             — word-timed text bubbles through a talking reel, readability-checked
 //   social     CommentCard                             — IG-style "reply to comment" sticker over footage
 //   grade      GradeFilters / gradeFilter / Vignette    — per-take color correction (grade_footage.py → grade.js)
@@ -31,6 +32,7 @@ export * from "./motion";
 export * from "./camera";
 export * from "./fonts";
 export * from "./cutaway";
+export * from "./talkcards";
 export * from "./social";
 export * from "./feed";
 export * from "./grade";

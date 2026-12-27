@@ -42,6 +42,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
 import _heavy  # noqa: E402
+import _takes as TK  # noqa: E402
 
 VIDEO = {".mov", ".mp4"}
 # Apple's hardware H.264 encoder: ~2× faster than libx264 -preset medium, 41 dB PSNR against it (visually the
@@ -84,11 +85,9 @@ def normalize(src, dest, fps=30):
 
 def take_ranges(takes_js, margin):
     """{src stem: [(a, b), ...]} source ranges a reel plays (takes.js from/to ± margin, merged per file)."""
-    import re
-    text = Path(takes_js).read_text(encoding="utf-8")
     rng = {}
-    for m in re.finditer(r'src:\s*"([^"]+)",\s*from:\s*([\d.]+),\s*to:\s*([\d.]+)', text):
-        rng.setdefault(m.group(1).lower(), []).append((max(0.0, float(m.group(2)) - margin), float(m.group(3)) + margin))
+    for m in TK.SHOT_RE.finditer(Path(takes_js).read_text(encoding="utf-8")):
+        rng.setdefault(m["src"].lower(), []).append((max(0.0, float(m["from"]) - margin), float(m["to"]) + margin))
     out = {}
     for k, v in rng.items():
         merged = []

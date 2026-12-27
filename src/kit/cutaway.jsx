@@ -44,7 +44,7 @@
 //   word omitted → the take's first frame. A cue word not in the subtitles is console.warn'ed.
 // Voice-over takes play audio-only (kit Shot audioOnly): their picture is never shown.
 // No freeze frame at the end: a 3-frame fade inside the take's trailing pad.
-// No music: render.py adds a bed after the render.
+// No music: the user adds it in the apps.
 // fps: the takes' frame rate (takes.js FPS from make_takes.py — prep_media.py keeps the original's,
 //   e.g. 60). Frame counts written by hand — camera ease/off/durF, look.fadeF, board.rampF — are in
 //   30 fps frames and scaled to fps here, so a reel looks the same at 30 or 60. Returns fps too:
@@ -158,7 +158,7 @@ export function makeCutawayReel({ name, codes, hook, TAKES, MEDIA, SUBS, VISUALS
   });
   const brd = board && makeBoard({ ...board, rampF: Math.round((board.rampF ?? 9) * K) }, groups.filter((g) => boardCodes.includes(g.key)), halfCodes, groupOf, SUBS, fps);
   // spans may self-check once at build time (e.g. makeBubbleFeed: cue words, reading time)
-  pinned.forEach((s) => s.Component.check?.({ cue: s.cue, durF: s.durF, fps, name: name ?? codes.join("·") }));
+  pinned.forEach((s) => s.Component.check?.({ cue: s.cue, at: s.at, durF: s.durF, fps, name: name ?? codes.join("·") }));
 
   function CutawayReel() {
     const first = shots[0];

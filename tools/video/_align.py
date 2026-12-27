@@ -140,7 +140,7 @@ def align_words(audio, words, sr=SR, pad=0.4):
 
 def hear(audio, a, b, sr=SR):
     """What the Greek CTC model hears in [a, b] s (greedy decode, ~50 ms on CPU): Greek capitals, words split
-    on "|". The fast "ear" for check_cuts.py --listen — whisper-large took ~7 s per edge."""
+    on "|". The fast "ear" for check_cuts.py — whisper-large took ~7 s per edge."""
     import torch
     proc, model, vocab, dev = _load()
     seg = np.ascontiguousarray(audio[int(max(0.0, a) * sr): int(b * sr)], dtype=np.float32)

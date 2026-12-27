@@ -13,7 +13,6 @@ PHOTO_EXT = {".jpg", ".jpeg", ".png", ".heic", ".webp"}
 VIDEO_EXT = {".mov", ".mp4", ".m4v", ".avi", ".mkv"}
 YELLOW = (0, 208, 255)  # BGR of the #FFD000 accent
 WHITE = (255, 255, 255)
-FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
 def probe(path):

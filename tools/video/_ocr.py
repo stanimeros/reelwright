@@ -1,4 +1,4 @@
-"""Text boxes in images via Apple Vision (macOS, through pyobjc), for check_export.py.
+"""Text and face boxes in images via Apple Vision (macOS, through pyobjc), for check_export.py and study_reel.py.
 
     from _ocr import text_boxes
     boxes = text_boxes(["a.jpg", "b.png"])   # {path: [(text, conf, x, y, w, h), ...]}
@@ -23,6 +23,24 @@ from Foundation import NSURL  # noqa: E402
 def _cgimage(path):
     src = Quartz.CGImageSourceCreateWithURL(NSURL.fileURLWithPath_(str(path)), None)
     return Quartz.CGImageSourceCreateImageAtIndex(src, 0, None) if src else None
+
+
+def face_boxes(paths, min_conf=0.5):
+    """{path: [(x, y, w, h), ...]} faces, same coordinates as text_boxes."""
+    out = {}
+    for path in paths:
+        out[str(path)] = []
+        with objc.autorelease_pool():
+            cg = _cgimage(path)
+            if cg is None:
+                continue
+            req = Vision.VNDetectFaceRectanglesRequest.alloc().init()
+            ok, _err = Vision.VNImageRequestHandler.alloc().initWithCGImage_options_(cg, None).performRequests_error_([req], None)
+            for obs in (req.results() or []) if ok else []:
+                (x, y), (w, h) = obs.boundingBox()
+                if obs.confidence() >= min_conf:
+                    out[str(path)].append((x, 1 - (y + h), w, h))
+    return out
 
 
 def text_boxes(paths):

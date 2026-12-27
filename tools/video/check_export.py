@@ -40,7 +40,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
 import _heavy  # noqa: E402
 import cv2  # noqa: E402
-import numpy as np  # noqa: E402
 
 import _frames as F  # noqa: E402
 

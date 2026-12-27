@@ -34,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
 import _heavy  # noqa: E402
 from _paths import ROOT  # noqa: E402
+import _takes as TK  # noqa: E402
 import make_proxies  # noqa: E402
 from playwright.sync_api import sync_playwright  # noqa: E402
 
@@ -153,39 +154,34 @@ def encoding(f):
     return out
 
 
-def black(comp):
+def black(folder):
     """black picture inside the takes of the reel's takes.js"""
-    client, _, clip = comp.partition("-reel-")
-    js = ROOT / "src" / client / "compositions" / "reel" / clip / "takes.js"
-    if not js.exists():
-        return []
-    text, out = js.read_text(), []
-    media = re.search(r'const MEDIA = "([^"]+)"', text)
-    for m in re.finditer(r'^\s*(\w+): \{ src: "([^"]+)", from: ([\d.]+), to: ([\d.]+)', text, re.M):
-        f = next(iter(sorted((ROOT / "public" / media[1]).glob(m[2] + ".*"))), None) if media else None
-        if not f:
+    out = []
+    for t in TK.load(folder / "takes.js"):
+        f, a, b = t["media"], t["from"], t["to"]
+        if not f or f.suffix.lower() not in TK.VIDEO:
             continue
-        a, b = float(m[3]), float(m[4])
         r = subprocess.run(["ffmpeg", "-hide_banner", "-ss", str(a), "-t", str(b - a), "-i", str(f), "-an", "-vf", "scale=160:-2,blackdetect=d=0.05:pix_th=0.03:pic_th=0.99", "-f", "null", "-"], capture_output=True, text=True).stderr
         for x in re.finditer(r"black_start:([\d.]+) black_end:([\d.]+)", r):
-            out.append((m[1], f, a + float(x[1]), a + float(x[2])))
+            s, e = a + float(x[1]), a + float(x[2])
+            if not any(c0 <= s and e <= c1 for c0, c1 in t["gaps"]):
+                out.append((t["code"], f, s, e))
     return out
 
 
-def used(comp):
+def used(folder):
     """prepped footage named in the reel's own files (takes.js, compositions, visuals)"""
-    client, _, clip = comp.partition("-reel-")
-    folder = ROOT / "src" / client / "compositions" / "reel" / clip
-    text = "\n".join(f.read_text() for f in folder.glob("*.js*")) if folder.exists() else ""
-    media = re.search(r'const MEDIA = "([^"]+)"', text)
-    base = ROOT / "public" / media[1] if media else None
+    text = "\n".join(f.read_text() for f in folder.glob("*.js*"))
+    base = TK.media_dir(text)
     found = {f for f in base.rglob("*") if f.suffix.lower() in make_proxies.VIDEO and "_preview" not in f.parts and f.stem in text} if base and base.exists() else set()
     found |= {ROOT / "public" / m for m in re.findall(r'"([\w./-]+/media/[\w./-]+\.(?:mov|mp4))"', text)}
     return sorted(f for f in found if f.exists() and f.stat().st_size > 1_500_000)
 
 
 def report(pw, a, comp):
-    made = [make_proxies.make(f) for f in used(comp) if make_proxies.stale(f)] if a.fix else []
+    folder = TK.reel_dir(comp)
+    takes = folder and (folder / "takes.js").exists()
+    made = [make_proxies.make(f) for f in (used(folder) if folder else []) if make_proxies.stale(f)] if a.fix else []
     if made:
         time.sleep(3)  # Studio notices the new files and reloads
     errors, files, stalls, shown, wall, length, fps = play(pw, a.url, comp, a.play if a.full else 6, not a.full, a.shots)
@@ -198,12 +194,14 @@ def report(pw, a, comp):
         lines.append(f"fps     {rate:.0f} of {fps:.0f} frames per second shown")
     heavy = [f for f in originals if f.stat().st_size > 1_500_000]
     lines += [f"heavy   {f.relative_to(ROOT / 'public')}: no light copy{''.join(', ' + w for w in weak[f])}" for f in heavy]
-    for code, f, x, y in black(comp):
+    for code, f, x, y in (black(folder) if takes else []):
         lines.append(f"black   {code} at {x:.2f}-{y:.2f} s of {f.name} → prep_media.py --keep-names --force --only <takes.js> <raw> <media>")
     busy = os.getloadavg()[0] / (os.cpu_count() or 1)
     print(f"{'✗' if lines else '✓'} {comp}  {length:.1f} s, {rate:.0f}/{fps:.0f} fps shown, {len(stalls)} stall(s)" + (f"   (machine busy: load {busy:.1f} per core)" if busy > 1 else ""), flush=True)
     for x in lines:
         print("    " + x, flush=True)
+    if not takes:  # a pure JSX reel has none; anything else means the check above didn't happen
+        print(f"    note    {'no takes.js in ' + str(folder.relative_to(ROOT)) if folder else 'no source folder found for this id'}: black footage not checked", flush=True)
     return not lines
 
 

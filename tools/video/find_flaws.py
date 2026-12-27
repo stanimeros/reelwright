@@ -32,7 +32,6 @@ To apply a review item, set "fix": "cut" + "cut": [a, b] and "manual": true — 
 """
 import argparse
 import json
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -45,38 +44,26 @@ import numpy as np  # noqa: E402
 
 import _audio as A  # noqa: E402
 import _frames as F  # noqa: E402
+import _takes as TK  # noqa: E402
 import _text as T  # noqa: E402
 from cut_sheet import envelope_strip  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
-ENTRY_RE = re.compile(r'^\s*"?(?P<code>[\w-]+)"?:\s*\{\s*src:\s*"(?P<src>[^"]+)",\s*from:\s*(?P<from>[\d.]+),\s*to:\s*(?P<to>[\d.]+)(?P<rest>[^}]*)\}', re.M)
-GAPS_RE = re.compile(r"(?:cuts|trims):\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\s*\]")
-PREFIX_RE = re.compile(r"^[A-Za-z]+\d*[a-z]?_(?=IMG_|VID_|PXL_)")
 NOISE_FLAT = 0.30   # median flatness of a noise stretch's loud frames (speech ≤ 0.27, throat-clear 0.33)
 HOLD_KEEP = 0.15    # s of a drawn-out vowel a trimmed word keeps (a normal stressed vowel is 0.1–0.2 s)
-AIR = 0.2           # s of quiet kept on each side of a cut
+AIR = TK.KEEP / 2     # s of quiet kept next to a voice when a sound beside it is cut
 
 
 def load_takes(takes_js):
-    text = Path(takes_js).read_text(encoding="utf-8")
-    m = re.search(r'const MEDIA\s*=\s*"([^"]+)"', text)
-    if not m:
-        sys.exit(f"error: no MEDIA in {takes_js}")
-    media_dir = ROOT / "public" / m.group(1)
-    out = []
-    for e in ENTRY_RE.finditer(text):
-        media = next((media_dir / f"{e.group('src')}{x}" for x in (".mov", ".MOV", ".mp4") if (media_dir / f"{e.group('src')}{x}").exists()), None)
-        if media is None:
-            sys.exit(f"error: no media for {e.group('src')} in {media_dir}")
-        gaps = [(float(a), float(b)) for g in GAPS_RE.findall(e.group("rest")) for a, b in re.findall(r"\[\s*([\d.]+)\s*,\s*([\d.]+)\s*\]", g)]
-        out.append({"code": e.group("code"), "src": e.group("src"), "from": float(e.group("from")), "to": float(e.group("to")),
-                    "cuts": gaps, "media": media})
+    out = TK.load(takes_js)
+    for t in out:
+        if t["media"] is None or t["media"].suffix.lower() not in TK.VIDEO:
+            sys.exit(f"error: no media for {t['src']} ({takes_js})")
+        t["cuts"] = t["gaps"]
     return out
 
 
 def words_for(transcripts, media):
-    stem = PREFIX_RE.sub("", Path(media).stem).lower()
-    return next((e.get("words", []) for k, e in transcripts.items() if PREFIX_RE.sub("", Path(k).stem).lower() == stem), [])
+    return (TK.clip_entry(transcripts, Path(media).stem) or {}).get("words", [])
 
 
 def regions(db, lv):
@@ -97,10 +84,11 @@ def sound_flaws(take, audio, db, lv, flat):
     out = []
 
     def whole(k):
-        """Cut range for voice region k: its edges + AIR, never into the neighbouring regions or past from/to."""
+        """Cut range for voice region k: the sound and the quiet around it, up to AIR from the voices beside it."""
         rs, re_ = regs[k]
-        a = frm if rs <= frm + 0.05 else max(rs - AIR, (regs[k - 1][1] + 0.05) if k else rs - AIR)
-        b = to if re_ >= to - 0.05 else min(re_ + AIR, (regs[k + 1][0] - 0.05) if k + 1 < len(regs) else re_ + AIR)
+        a = frm if rs <= frm + 0.05 or not k else regs[k - 1][1] + AIR
+        b = to if re_ >= to - 0.05 or k + 1 == len(regs) else regs[k + 1][0] - AIR
+        a, b = min(a, rs), max(b, re_)  # a neighbour closer than AIR: the sound's own edges
         return max(a, frm), min(b, to)
 
     noise = []

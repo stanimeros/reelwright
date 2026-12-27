@@ -28,10 +28,10 @@ Usage:
   tools/video/check_cuts.py <file.jsx|takes.js> [...]          # report, exit 1 if any cut clips speech
   tools/video/check_cuts.py <file> --fix                       # rewrite clipped from/to/cuts in place
   tools/video/check_cuts.py <file> --all                       # also check shots without `subs:`
-  (--fix first gives every edge ~0.3 s of air — outward through true quiet only; pauses shorter than
-   that play uncut — then moves what clips)
+  (--fix moves only edges that clip speech, to the air _takes.py sets; an edge that passes stays where it is,
+   closed pauses and `trims` included)
 Speed: a shot's `speed:`, else TALK_SPEED found next to the file, else 1.0. fps: `export const FPS` in the
-takes.js, else 30. A cut must clear the voice by 0.06 s; a fix leaves 0.08 s.
+takes.js, else 30. A cut must clear the voice by 0.06 s.
 """
 import argparse
 import math
@@ -45,14 +45,8 @@ import _venv  # noqa: E402,F401  (re-exec under .venv)
 import _heavy  # noqa: E402
 
 import _audio as A  # noqa: E402
+import _takes as TK  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[2]
-SHOT_RE = re.compile(
-    r'\{\s*src:\s*"(?P<src>[^"]+)",\s*from:\s*(?P<from>[\d.]+),\s*to:\s*(?P<to>[\d.]+)(?P<rest>[^}]*)\}'
-)
-CUTS_RE = re.compile(r"\bcuts:\s*\[(?P<body>(?:\s*\[[^\]]*\]\s*,?)*)\s*\]")
-TRIMS_RE = re.compile(r"\btrims:\s*\[(?P<body>(?:\s*\[[^\]]*\]\s*,?)*)\s*\]")
-NUM_RE = re.compile(r"[\d.]+")
 
 
 class Ctx:
@@ -65,17 +59,14 @@ class Ctx:
         self.checked = 0
         self.warned = 0
 
-    def words(self, clip, all_=False):
+    def words(self, clip):
         """Forced-aligned words of a clip (transcribe.py) from the transcripts.json next to its media folder:
         [(word, start, end)] of the words the aligner is sure of (score ≥ 0.3); [] if not aligned."""
         tj = clip.parent.parent / "transcripts.json"
         if tj not in self.trans:
             self.trans[tj] = json.loads(tj.read_text(encoding="utf-8")) if tj.exists() else {}
-        stem = re.sub(r"^[A-Za-z]+\d*[a-z]?_(?=IMG_|VID_|PXL_)", "", clip.stem).lower()
-        for k, e in self.trans[tj].items():
-            if Path(k).stem.lower() == stem and (e.get("aligned") or all_):
-                return [(w["w"], w["s"], w["e"]) for w in e["words"] if all_ or w.get("a", 1) >= 0.3]
-        return []
+        e = TK.clip_entry(self.trans[tj], clip.stem)
+        return [(w["w"], w["s"], w["e"]) for w in e["words"] if w.get("a", 1) >= 0.3] if e and e.get("aligned") else []
 
     def audio(self, clip):
         if clip not in self.audios:
@@ -110,10 +101,6 @@ def fmt(x):
     return s
 
 
-end_fix = A.cut_after
-start_fix = A.cut_before
-
-
 # ── shot lists (takes.js / hand-built reels) ────────────────────────────────
 
 def detect_speed(path):
@@ -145,7 +132,7 @@ def _edge_match(heard_words, expected, at_end):
 
 
 def listen_part(ctx, clip, label, frm, to, subs, win=1.2):
-    """--listen: LISTEN to the first and last `win` s of a played part, exactly as cut (the Greek CTC model's
+    """LISTEN to the first and last `win` s of a played part, exactly as cut (the Greek CTC model's
     greedy decode — _align.hear, ~50 ms), and compare with the take's words: the LAST heard word must be the
     last expected word (else the end clips it — 20261215: ending at 27.69 the ear heard «…open source», no
     «drone»), the FIRST heard word one of the first two expected (else a fragment of the previous word, or a
@@ -179,14 +166,14 @@ def sub_words(takes_path, rest):
 
 def check_shots(path, text, ctx):
     a = ctx.args
-    m = re.search(r'const MEDIA\s*=\s*"([^"]+)"', text)
-    media = ROOT / "public" / m.group(1)
+    media = TK.media_dir(text)
     default_speed = a.speed if a.speed else detect_speed(path)
     mf = re.search(r"export const FPS\s*=\s*(\d+)", text)  # make_takes.py writes the media's rate
     fps = ctx.fps = a.fps or (int(mf.group(1)) if mf else 30)
-    print(f"{path}  (media {m.group(1)}, default speed {default_speed:g}, {fps} fps)")
+    print(f"{path}  (media {media.relative_to(TK.ROOT / 'public')}, default speed {default_speed:g}, {fps} fps)")
+    TK.warn_unread(text, path.parent.name)
     edits = []
-    for sm in SHOT_RE.finditer(text):
+    for sm in TK.SHOT_RE.finditer(text):
         rest = sm.group("rest")
         if "subs:" not in rest and not a.all:
             continue
@@ -195,7 +182,7 @@ def check_shots(path, text, ctx):
         src, frm, to = sm.group("src"), float(sm.group("from")), float(sm.group("to"))
         spm = re.search(r"speed:\s*([\d.]+)", rest)
         speed = float(spm.group(1)) if spm else default_speed
-        clip = next((p for p in sorted(media.glob(f"{src}.*")) if p.suffix.lower() in (".mov", ".mp4", ".m4a", ".wav", ".mp3")), None)
+        clip = TK.media_file(media, src)
         if clip is None:
             ctx.warn(src, f"media file not found in {media} — skipped")
             continue
@@ -204,13 +191,13 @@ def check_shots(path, text, ctx):
         # parts played back to back: every part's start and end is a cut edge.
         # bounds = [(value, text span)] in play order: from, a1, b1, a2, b2, ..., to
         # trims (`trims: [[a, b]]`, find_flaws held sounds) cut INSIDE a held vowel on purpose: played like cuts,
-        # their edges are reported but never moved (--listen still hears them)
+        # their edges are reported but never moved (the listening check still hears them)
         gaps = []
-        for regex, kind in ((CUTS_RE, "cut"), (TRIMS_RE, "trim")):
+        for regex, kind in ((TK.CUTS_RE, "cut"), (TK.TRIMS_RE, "trim")):
             gm = regex.search(rest)
             if gm:
                 base = sm.start("rest") + gm.start("body")
-                nums = [(float(nm.group()), (base + nm.start(), base + nm.end())) for nm in NUM_RE.finditer(gm.group("body"))]
+                nums = [(float(nm.group()), (base + nm.start(), base + nm.end())) for nm in TK.NUM_RE.finditer(gm.group("body"))]
                 if len(nums) % 2:
                     ctx.warn(src, f"{kind}s: needs [start, end] pairs — skipped")
                     nums = []
@@ -230,8 +217,8 @@ def check_shots(path, text, ctx):
             # no edge may split a word — deliberate mid-sentence edges included (aligned words only)
             for w, ws, we in ctx.words(clip):
                 for t, what in ((p_from, what_from), (p_to, what_to)):
-                    if ws + 0.1 < t < we - 0.1:  # aligned word cores are ±0.1 s: a hint, --listen decides
-                        ctx.warn(label, f"{what}={fmt(t)} may split «{w}» (aligned {ws:.2f}–{we:.2f}) — check with --listen")
+                    if ws + 0.1 < t < we - 0.1:  # aligned word cores are ±0.1 s: a hint, the listening check decides
+                        ctx.warn(label, f"{what}={fmt(t)} may split «{w}» (aligned {ws:.2f}–{we:.2f}) — see what the ear heard below")
             if ctx.words(clip):  # forced-aligned transcript → listen to the edges (the check that matches the ear)
                 listen_part(ctx, clip, label, p_from, p_to, sub_words(path, rest))
     return edits
@@ -259,9 +246,12 @@ def check_part(ctx, db, lv, label, frm, to, speed, from_span, to_span, what_from
     if mid and what_from == "cut end":
         # a pause cut that ends after the next word has begun eats its first syllable — never deliberate
         # (20261215: an «εεε» cut ran into «είναι» and dropped it): move the cut end back before that onset
-        new = start_fix(db, lv, onset, a.pad)
-        ctx.report(False, label, f"start cut end={fmt(frm)} plays {eff_from:.3f}  inside speech that began {onset:.2f}  → cut end={fmt(new)}")
-        edits.append((*from_span, new))
+        new = A.cut_before(db, lv, onset, TK.KEEP / 2)
+        far = abs(new - frm) > MAX_INNER
+        ctx.report(False, label, f"start cut end={fmt(frm)} plays {eff_from:.3f}  inside speech that began {onset:.2f}  → "
+                   + (BY_HAND if far else f"cut end={fmt(new)}"))
+        if not far:
+            edits.append((*from_span, new))
     elif mid:
         ctx.warn(label, f"start {what_from}={fmt(frm)} plays {eff_from:.3f}  inside speech that began {onset:.2f} — deliberate mid-sentence cut?")
     elif onset is not None:
@@ -272,7 +262,7 @@ def check_part(ctx, db, lv, label, frm, to, speed, from_span, to_span, what_from
             # audio alone can't tell a cut word from one that starts on the first frame
             msg += "  → recording starts on sound, no room before the first word — listen; drop the take only if it's cut"
         elif not ok:
-            new = start_fix(db, lv, onset, a.pad)
+            new = A.cut_before(db, lv, onset, TK.LEAD if what_from == "from" else TK.KEEP / 2)
             for _ in range(30):  # same rounding guard as the end fix
                 if onset - js_round(new * fps) / fps >= a.margin - 1e-9 or new <= 0:
                     break
@@ -292,7 +282,7 @@ def check_part(ctx, db, lv, label, frm, to, speed, from_span, to_span, what_from
     ok = margin >= a.margin - 1e-9
     msg = f"end   {what_to}={fmt(to)}  plays {eff_to:.3f}  voice decays {tail:.2f}  margin {margin*1000:+.0f}ms"
     if not ok:
-        new = end_fix(db, lv, tail, a.pad)
+        new = A.cut_after(db, lv, tail, TK.TAIL if what_to == "to" else TK.KEEP / 2)
         # keep the rounded play end past the tail too: frame rounding at
         # speed != 1 can land the played end short of `new`, so nudge until
         # the simulated play end clears the margin (max +0.3s).
@@ -301,97 +291,18 @@ def check_part(ctx, db, lv, label, frm, to, speed, from_span, to_span, what_from
             if played - tail >= a.margin - 1e-9:
                 break
             new = round(new + 0.01, 2)
-        msg += f"  → {what_to}={fmt(new)}"
-        edits.append((*to_span, new))
+        if what_to == "cut start" and abs(new - to) > MAX_INNER:
+            msg += f"  → {BY_HAND}"
+        else:
+            msg += f"  → {what_to}={fmt(new)}"
+            edits.append((*to_span, new))
     ctx.report(ok, label, msg)
     return edits
 
 
-def breathe_file(path, air):
-    """--breathe: move every take edge and pause-cut edge OUTWARD into the silence around the voice, up to
-    `air` s of it — through true quiet only (below the clip's soft level): a breath, a quiet «ε», a click stop it. A pause
-    cut whose two edges meet is dropped (the whole pause plays). Deliberate mid-sentence edges (a take starting
-    inside speech, `midEnd: true`) are left alone. Only ever lengthens what plays — run the normal check after."""
-    text = path.read_text(encoding="utf-8")
-    m = re.search(r'const MEDIA\s*=\s*"([^"]+)"', text)
-    if not m:
-        return 0
-    media = ROOT / "public" / m.group(1)
-    envs, edits = {}, []
-    for sm in SHOT_RE.finditer(text):
-        rest = sm.group("rest")
-        if "subs:" not in rest or "img:" in rest:
-            continue
-        clip = next((p for p in sorted(media.glob(f"{sm.group('src')}.*")) if p.suffix.lower() in (".mov", ".mp4", ".m4a", ".wav", ".mp3")), None)
-        if clip is None:
-            continue
-        if clip not in envs:
-            db = A.file_envelope(clip)
-            envs[clip] = (db, A.Levels(db))
-        db, lv = envs[clip]
-        frm, to = float(sm.group("from")), float(sm.group("to"))
-        cm = CUTS_RE.search(rest)
-        cuts = [[float(x) for x in NUM_RE.findall(pair)] for pair in re.findall(r"\[([^\]]*)\]", cm.group("body"))] if cm else []
-        edges = [frm] + [v for c in cuts for v in c] + [to]
-        parts = [(edges[i], edges[i + 1]) for i in range(0, len(edges), 2)]
-        new = []
-        for i, (pf, pt) in enumerate(parts):
-            onset, mid = A.speech_start_at(db, pf, lv)
-            if onset is None:
-                onset = A.speech_onset(db, lv, t_from=pf, t_to=pt)
-            # air = only true quiet (below the clip's soft level): a quiet «ε», breath or click next to the
-            # edge stops it, so a hand-cut hesitation never comes back in
-            def quiet_back(t, limit):
-                k = int(round(t / A.HOP))
-                lo = max(0, int(round(limit / A.HOP)))
-                while k - 1 >= lo and db[k - 1] < lv.soft_start:
-                    k -= 1
-                return k * A.HOP
-
-            def quiet_fwd(t, limit):
-                k = int(round(t / A.HOP))
-                hi = min(len(db), int(round(limit / A.HOP)))
-                while k < hi and db[k] < lv.soft_end:
-                    k += 1
-                return k * A.HOP
-
-            ms = i == 0 and re.search(r"\bmidStart:\s*true", rest) is not None
-            nf = pf if (ms or mid or onset is None or (i == 0 and onset < pf)) else min(pf, round(quiet_back(pf, onset - air) + 0.005, 2))
-            last = i == len(parts) - 1
-            if last and re.search(r"\bmidEnd:\s*true", rest):
-                nt = pt
-            else:
-                tail = A.speech_end_after(db, pt, lv)
-                nt = max(pt, round(quiet_fwd(pt, tail + air) - 0.005, 2)) if tail <= pt + 0.02 else pt
-            new.append([nf, nt])
-        # rebuild: neighbouring parts whose edges now meet (gap < 0.12 s) play as one
-        merged = [new[0]]
-        for nf, nt in new[1:]:
-            if nf - merged[-1][1] < 0.12:
-                merged[-1][1] = nt
-            else:
-                merged.append([nf, nt])
-        n_from, n_to = merged[0][0], merged[-1][1]
-        n_cuts = [[merged[k][1], merged[k + 1][0]] for k in range(len(merged) - 1)]
-        if abs(n_from - frm) > 0.005:
-            edits.append((*sm.span("from"), f"{n_from:g}"))
-        if abs(n_to - to) > 0.005:
-            edits.append((*sm.span("to"), f"{n_to:g}"))
-        if cm and n_cuts != cuts:
-            base = sm.start("rest") + cm.start("body")
-            body = ", ".join(f"[{x:g}, {y:g}]" for x, y in n_cuts)
-            edits.append((base, base + len(cm.group("body")), body))
-    for s_, e_, val in sorted(edits, reverse=True):
-        text = text[:s_] + val + text[e_:]
-    if edits:
-        path.write_text(text, encoding="utf-8")
-    print(f"  breathe {air:g} s: {len(edits)} edge(s) moved out into silence in {path.name}")
-    return len(edits)
-
-
 def check_file(path, ctx):
     text = path.read_text(encoding="utf-8")
-    if re.search(r'const MEDIA\s*=\s*"', text) and SHOT_RE.search(text):
+    if TK.MEDIA_RE.search(text) and TK.SHOT_RE.search(text):
         edits = check_shots(path, text, ctx)
         if edits and ctx.args.fix:
             for s, e, val in sorted(edits, reverse=True):
@@ -406,17 +317,19 @@ def check_file(path, ctx):
     return []
 
 
-MARGIN, PAD, AIR = 0.06, 0.08, 0.3  # min clearance cut↔voice · clearance a fix leaves · air --fix gives every edge
+MARGIN = 0.06     # min clearance cut↔voice (s)
+MAX_INNER = TK.KEEP / 2  # --fix moves a pause cut's edge at most this far: further = it would play the closed pause again
+BY_HAND = "not moved (it would reopen the pause): a deliberate cut in a fading vowel or a dropped phrase belongs in `trims`"
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("files", nargs="+", type=Path)
-    p.add_argument("--fix", action="store_true", help="give every edge ~0.3 s of air, then move clipped boundaries")
+    p.add_argument("--fix", action="store_true", help="move the boundaries that clip speech (nothing else)")
     p.add_argument("--all", action="store_true", help="also check shots without subs: (b-roll with audio)")
     args = p.parse_args()
     _heavy.heavy()  # one heavy job at a time on this machine
-    args.margin, args.pad, args.speed, args.fps = MARGIN, PAD, None, None
+    args.margin, args.speed, args.fps = MARGIN, None, None
     ctx = Ctx(args)
     files = []
     for f in args.files:
@@ -424,9 +337,6 @@ def main():
         if not f.exists():
             sys.exit(f"error: {f} not found")
         files.append(f)
-    if args.fix:  # the pause between lines first (through true quiet only), then the clipping fixes
-        for f in files:
-            breathe_file(f if "const MEDIA" in f.read_text(encoding="utf-8") else f.parent / "takes.js", AIR)
     for f in files:
         check_file(f, ctx)
     print(f"{ctx.checked} boundary check(s), {ctx.failed} clip speech" + (f", {ctx.warned} skipped" if ctx.warned else ""))

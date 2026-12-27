@@ -33,13 +33,6 @@ export function FadeOut({ total, durF = 12, inF = 0 }) {
   return o > 0 ? <AbsoluteFill style={{ background: "#000", opacity: o, pointerEvents: "none" }} /> : null;
 }
 
-// Short flash/zoom transition at a cut (place it in a Sequence at the cut frame).
-export function Flash({ durF = 6, color = "#fff", max = 0.6 }) {
-  const frame = useCurrentFrame();
-  const o = interpolate(frame, [0, 1, durF], [0, max, 0], CLAMP);
-  return <AbsoluteFill style={{ background: color, opacity: o, pointerEvents: "none" }} />;
-}
-
 // Fit a fixed-size design (e.g. a 1080×960 panel built for the full half) into
 // a smaller box, scaled uniformly and centered horizontally — the cheap way to
 // pull existing content out of a platform UI zone without redesigning it.

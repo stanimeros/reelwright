@@ -23,7 +23,6 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
 import json  # noqa: E402
-import math  # noqa: E402
 
 import _audio as A  # noqa: E402
 

@@ -4,7 +4,7 @@
 //
 // Rules (video skill §4): accent sounds never repeat inside one reel (makeCutawayReel
 // warns "[Sfx] repeated"); whoosh / swell / riser only in the hook; few and quiet:
-// 4–5 per reel at most, on a word or a real cut. Levels in dB vs the voice: `db` below
+// 2 in the hook + one same sound per real transition. Levels in dB vs the voice: `db` below
 // is a good start, kit <Sfx db> overrides. `src` = files in order of preference: the first one
 // installed is used (licensed packs first, the CC0 gen-*/kenney-* fallback last).
 // `ads` describes the FIRST file; with only the CC0 set installed every name is ads-safe.

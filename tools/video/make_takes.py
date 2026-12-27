@@ -10,9 +10,10 @@ keep.tsv rows: "<CODE>\t<take stem>[\t<start>-<end>]". The range is the EDITORIA
 aligned transcript); make_takes only snaps its edges to the sound — words never decide edges (whisper's and
 even aligned times are unreliable exactly around stumbles):
   start in quiet → the voice onset − 0.15 s       start inside speech → the dip between two words, midStart
-  end in quiet   → the voice decay + 0.22 s       end inside speech   → the dip between two words, midEnd
+  end in quiet   → the voice decay + 0.3 s        end inside speech   → the dip between two words, midEnd
   (no range: the whole take, first word's onset to last word's decay)
-  cuts  = pauses ≥ 0.6 s inside the take, keeping 0.2 s of each on both sides (a cut < 0.45 s is skipped)
+  pauses ≥ 0.3 s inside a new or --retime'd take are closed, 0.2 s of each stays (_takes.py, the one pause rule): clear ones as
+          `cuts`, ones behind a slowly fading word as `trims`; `cuts: []` in takes.js keeps every pause
   --flaws (find_flaws.py): fix=cut entries — at the take's start they move `from`, at its end `to`, inside a
           held vowel they go to `trims` (played like cuts, never moved by check_cuts), else to `cuts`
 Subtitles come from each take's OWN audio: whisper large-v3 on the played range + forced alignment
@@ -38,15 +39,11 @@ import re  # noqa: E402
 import subprocess  # noqa: E402
 
 import _audio as A  # noqa: E402
+import _takes as TK  # noqa: E402
 import _text as T  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
-# timing defaults (user, 2026-12-15: "give some breath from cut to cut"; vlog 20261215)
-LEAD, PAD = 0.15, 0.22          # s kept before the voice onset / after it has decayed
-CUT_PAUSES, CUT_PAD = 0.6, 0.2  # pauses ≥ 0.6 s inside a take are cut, keeping 0.2 s of them on each side;
-                                # a cut that would remove < 0.45 s is skipped (a visible jump for nothing)
 CHUNK = 3                       # max words per subtitle chunk
-ENTRY_RE = re.compile(r'^\s*"?(?P<code>[\w-]+)"?:\s*\{\s*src:\s*"(?P<src>[^"]+)",\s*from:\s*(?P<from>[\d.]+),\s*to:\s*(?P<to>[\d.]+)(?P<rest>[^}]*)\}', re.M)
 PUNCT_RE = re.compile(r"^(.*?)([.,;:!?…]*)$", re.S)
 IDENT_RE = re.compile(r"^[A-Za-z_$][\w$]*$")
 
@@ -87,7 +84,7 @@ def snap_range(db, lv, a, b):
     don't decide edges — whisper's and even aligned times are unreliable exactly around stumbles):
       start in quiet → the next voice onset − LEAD (never before the previous voice has decayed)
       start in voice → the nearest dip between two words (±0.15 s, _audio.word_dip) → midStart
-      end in quiet   → where the last voice before it decays + PAD (never into the next voice)
+      end in quiet   → where the last voice before it decays + TAIL (never into the next voice)
       end in voice   → the nearest dip → midEnd
     → (from, to, mid_start, mid_end)."""
     def voiced(t):
@@ -98,13 +95,13 @@ def snap_range(db, lv, a, b):
         frm, ms = (dip, True) if dip is not None else (a, True)
     else:
         on = A.speech_onset(db, lv, t_from=a, t_to=b)
-        frm, ms = (A.cut_before(db, lv, on, LEAD) if on is not None else a), False
+        frm, ms = (A.cut_before(db, lv, on, TK.LEAD) if on is not None else a), False
     if voiced(b):
         dip = A.word_dip(db, b)
         to, me = (dip, True) if dip is not None else (b, True)
     else:
         tail = A.speech_end_after(db, b, lv)
-        to, me = A.cut_after(db, lv, tail, PAD), False
+        to, me = A.cut_after(db, lv, tail, TK.TAIL), False
     return round(frm, 2), round(to, 2), ms, me
 
 
@@ -118,22 +115,10 @@ def strip_fillers(words):
     return words[i:j]
 
 
-CUTS_RE = re.compile(r"cuts:\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\s*\]")
-TRIMS_RE = re.compile(r"trims:\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\s*\]")
-
-
-def parse_cuts(extras, trims=False):
-    out = []
-    for rx in (CUTS_RE, TRIMS_RE) if trims else (CUTS_RE,):
-        m = rx.search(extras or "")
-        out += [[float(x), float(y)] for x, y in re.findall(r"\[\s*([\d.]+)\s*,\s*([\d.]+)\s*\]", m.group(1))] if m else []
-    return sorted(out)
-
-
 def apply_flaw_cuts(frm, to, extras, flaw_cuts):
     """find_flaws.py fix=cut ranges → a cut at the take's start moves `from`, at its end moves `to`, else it
     joins `cuts` (overlapping cuts merge). Idempotent: a range already removed is skipped."""
-    cuts, n = parse_cuts(extras), 0
+    cuts, n = TK.pairs(extras, "cuts"), 0
     for a, b in sorted(flaw_cuts):
         if b <= frm or a >= to or any(c0 <= a and b <= c1 for c0, c1 in cuts) or (a <= frm and b <= frm):
             continue
@@ -144,20 +129,13 @@ def apply_flaw_cuts(frm, to, extras, flaw_cuts):
         else:
             cuts.append([a, b])
             n += 1
-    merged = []
-    for c in sorted(c for c in cuts if frm < c[0] < c[1] < to):
-        if merged and c[0] <= merged[-1][1]:
-            merged[-1][1] = max(merged[-1][1], c[1])
-        else:
-            merged.append(c)
-    js = "cuts: [" + ", ".join(f"[{x:g}, {y:g}]" for x, y in merged) + "]"
-    extras = CUTS_RE.sub(js, extras) if CUTS_RE.search(extras or "") else (f"{js}, {extras}" if extras else js)
+    extras = TK.put_pairs(extras, "cuts", TK.merge(c for c in cuts if frm < c[0] < c[1] < to))
     return round(frm, 2), round(to, 2), extras, n
 
 
 def sub_words(words, frm, to, extras):
     """Subtitle words: no hesitations, nothing that the take's from/to/cuts remove (by the word's middle)."""
-    cuts = parse_cuts(extras, trims=True)
+    cuts = TK.pairs(extras)
     def kept(w):
         # from/to: a word stays while any real part of it plays — whisper stretches a word over the noise
         # before it («είναι» over a throat-clear), so its middle can sit before a trimmed `from`
@@ -259,7 +237,7 @@ def main():
     takes_js = a.out / "takes.js"
     old = {}
     if takes_js.exists():
-        for m in ENTRY_RE.finditer(takes_js.read_text(encoding="utf-8")):
+        for m in TK.ENTRY_RE.finditer(takes_js.read_text(encoding="utf-8")):
             old[m.group("code")] = m
     subs_dir = a.out / "subs"
     subs_dir.mkdir(parents=True, exist_ok=True)
@@ -320,23 +298,28 @@ def main():
                         rest = rest.rstrip() + f", {flag}: true "
             else:  # a whole take: its first word's onset to its last word's decay
                 start = onset if onset is not None else (words[0]["start"] if words else 0.0)
-                frm = A.cut_before(db, lv, start, LEAD)
-                to = A.cut_after(db, lv, A.utterance_end(db, words[-1]["end"] if words else start, lv), PAD)
+                frm = A.cut_before(db, lv, start, TK.LEAD)
+                to = A.cut_after(db, lv, A.utterance_end(db, words[-1]["end"] if words else start, lv), TK.TAIL)
         extras = re.sub(r'\s*,?\s*subs:\s*"[^"]*"', "", rest).strip().strip(",").strip()
         if how == "timed":
-            # re-timed: a kept cut outside the new from/to would make a negative-length part
-            def _inside(m):
-                pairs = re.findall(r"\[\s*([\d.]+)\s*,\s*([\d.]+)\s*\]", m.group(1))
-                ok = [p for p in pairs if frm < float(p[0]) < float(p[1]) < to]
-                return "cuts: [" + ", ".join(f"[{p[0]}, {p[1]}]" for p in ok) + "]" if ok else ""
-            extras = re.sub(r"cuts:\s*\[((?:\s*\[[^\]]*\]\s*,?)*)\s*\]", _inside, extras)
-            extras = re.sub(r"^\s*,\s*|\s*,\s*$", "", re.sub(r",\s*,", ",", extras)).strip()
-        if not re.search(r"\bcuts:", extras):
-            cuts = A.pause_cuts(db, lv, CUT_PAUSES, CUT_PAD, 0.45, t_from=frm, t_to=to)
-            if cuts:
-                cut_js = "cuts: [" + ", ".join(f"[{c['start']:g}, {c['end']:g}]" for c in cuts) + "]"
-                extras = f"{cut_js}, {extras}" if extras else cut_js
-                how += f", {len(cuts)} pause cut(s) −{sum(c['dur'] for c in cuts):.2f}s"
+            keep_pauses = re.search(r"\bcuts:\s*\[\s*\]", extras) is not None  # by hand: every pause plays
+            for k in ("cuts", "trims"):  # re-timed: a kept cut outside the new from/to would make a negative-length part
+                if TK.pairs(extras, k):
+                    extras = TK.put_pairs(extras, k, [c for c in TK.pairs(extras, k) if frm < c[0] < c[1] < to])
+            if not keep_pauses:
+                was = TK.pairs(extras)
+                cuts = [[c["start"], c["end"]] for c in A.pause_cuts(db, lv, TK.GAP, TK.KEEP / 2, TK.GAP - TK.KEEP, t_from=frm, t_to=to)
+                        if not any(x < c["end"] and c["start"] < y for x, y in was)]
+                add, skipped = TK.close_gaps(db, lv, frm, to, was + cuts, e["words"])
+                new_cuts, new_trims = TK.split_overlaps(TK.pairs(extras, "cuts") + cuts, TK.pairs(extras, "trims") + add)
+                for k, v in (("cuts", new_cuts), ("trims", new_trims)):
+                    if v or TK.pairs(extras, k):
+                        extras = TK.put_pairs(extras, k, v)
+                if cuts or add:
+                    closed = sum(b - x for x, b in new_cuts + new_trims) - sum(b - x for x, b in was)
+                    how += f", pauses closed −{closed:.2f}s"
+                for s_, e_ in skipped:
+                    print(f"  ? {code}: {s_}-{e_} is quiet but the transcript has a word there: listen", file=sys.stderr)
         mine = [f for f in flaws if f.get("code") == code and f.get("fix") == "cut" and f.get("cut")]
         flaw_cuts = [f["cut"] for f in mine if not f.get("inside")]
         n_applied = 0
@@ -346,8 +329,10 @@ def main():
                 extras += ", midStart: true"
         trims = sorted(f["cut"] for f in mine if f.get("inside") and frm < f["cut"][0] < f["cut"][1] < to)
         if trims:
-            js = "trims: [" + ", ".join(f"[{x:g}, {y:g}]" for x, y in trims) + "]"
-            extras = TRIMS_RE.sub(js, extras) if TRIMS_RE.search(extras) else (f"{extras}, {js}" if extras else js)
+            new_cuts, new_trims = TK.split_overlaps(TK.pairs(extras, "cuts"), TK.pairs(extras, "trims") + trims)
+            if TK.pairs(extras, "cuts"):
+                extras = TK.put_pairs(extras, "cuts", new_cuts)
+            extras = TK.put_pairs(extras, "trims", new_trims)
             n_applied += len(trims)
         flaw_cuts = flaw_cuts or trims
         if n_applied:
@@ -391,7 +376,7 @@ def main():
             for w in sw:
                 w["word"] = w["word"].replace("?", ";")
         j["sp"].write_text(json.dumps(chunk(sub_words(sw, j["frm"], j["to"], j["extras"]), CHUNK,
-                                            parse_cuts(j["extras"], trims=True)), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+                                            TK.pairs(j["extras"])), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
     codes = [c for c, _, _ in keep]
     if len(rates) > 1:
