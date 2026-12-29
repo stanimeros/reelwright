@@ -137,6 +137,8 @@ A/B versions only when asked.
 **Files and machine**
 - Never delete footage. Rejects go to `raw/_rejected/`; `clean_old.py` only when the user asks.
 - Don't render unless asked: `render.py --comp <id>`, then read every WARN and open the `.check.jpg`. `caption_reel.py` when asked.
+- Trial reels only when asked: `make_variants.py` (prefer a different first line over a cosmetic change), then
+  `ig_publish.py publish … --trial manual`. Show video + caption and get the user's OK before every `--yes`.
 - `src/` is read-only so Studio can't write into it: `lock_sources.py unlock` → edit → `lock`. A reel suddenly late or blank: look
   for Studio's injected `from={…}` / `hidden`.
 - Compositions go in the client's `Root.jsx`, never in the public `src/index.jsx`.

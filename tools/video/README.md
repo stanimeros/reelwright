@@ -97,6 +97,8 @@ in `src/<client>/widgets/`.
 | tool | does | use |
 |---|---|---|
 | `caption_reel.py` | post caption by the agent CLI (`claude -p`) from the reel's own subtitles (version codes → `subs/*.json`), in the style of the client's other `caption.txt` files + briefs; you paste it when you post | `<reel folder> [--note …] [--write]` |
+| `make_variants.py` | versions of a finished reel to test as trial reels: small zoom, light, speed, later start (another first line) → `variants/` next to it | `<reel.mp4> [--only fast,bright,close,warm] [--custom "hook2:start=2.4,speed=1.05"] [--dry-run]` |
+| `ig_publish.py` | Instagram API: post a reel or a trial reel (staged on `$IG_STAGING_BUCKET`), stats of what it posted. Prints only, unless `--yes` | `whoami` · `--ig <account> publish <reel.mp4> --trial manual\|auto [--yes]` · `stats` · `top` (all the account's reels ranked, also hand-posted) |
 
 ## Housekeeping
 

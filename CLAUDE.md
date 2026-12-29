@@ -37,6 +37,7 @@ every `Root.jsx` — never put client names in it).
 3. Render only when you ask: `tools/video/render.py --comp <id>` (normalized, checked
    for UI safe zones / loudness / black frames).
 4. Optional: `caption_reel.py` for the post text. Posting (and any in-app music) is done by hand in the apps.
+   Exception: trial reels, when you ask (`make_variants.py`, `ig_publish.py`).
 
 Missing capability → a new general tool or kit component (the skill's "Grow the toolbox"
 section), never one-off session code.
