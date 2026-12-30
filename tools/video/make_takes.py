@@ -4,11 +4,11 @@ make_takes.py — a reel's takes: takes.js (from/to/cuts per code) + subs/<CODE>
 
   tools/video/make_takes.py --transcripts <clip>/transcripts.json --keep <clip>/keep.tsv \
       --media <clip>/media --out <src/.../reel/<CLIP>> [--fixes fixes.json] [--flaws flaws.json] \
-      [--hotwords "brand.com"] [--retime] [--force-subs]
+      [--retime] [--force-subs]
 
 keep.tsv rows: "<CODE>\t<take stem>[\t<start>-<end>]". The range is the EDITORIAL decision (pick it from the
-aligned transcript); make_takes only snaps its edges to the sound — words never decide edges (whisper's and
-even aligned times are unreliable exactly around stumbles):
+transcript); make_takes only snaps its edges to the sound — words never decide edges (their times are least
+reliable exactly around stumbles):
   start in quiet → the voice onset − 0.15 s       start inside speech → the dip between two words, midStart
   end in quiet   → the voice decay + 0.3 s        end inside speech   → the dip between two words, midEnd
   (no range: the whole take, first word's onset to last word's decay)
@@ -16,9 +16,7 @@ even aligned times are unreliable exactly around stumbles):
           `cuts`, ones behind a slowly fading word as `trims`; `cuts: []` in takes.js keeps every pause
   --flaws (find_flaws.py): fix=cut entries — at the take's start they move `from`, at its end `to`, inside a
           held vowel they go to `trims` (played like cuts, never moved by check_cuts), else to `cuts`
-Subtitles come from each take's OWN audio: whisper large-v3 on the played range + forced alignment
-(transcribe.transcribe_slices, cached in <clip>/slices.json) — a long transcript drops repeated words and
-misplaces words by up to a second. Phrase chunks of ≤ 3 words that never cross a cut; hesitations are
+Subtitles are the transcript's words inside the played range. Phrase chunks of ≤ 3 words that never cross a cut; hesitations are
 never subtitled; --fixes spelling corrections applied.
 
 Re-runs keep what was hand-tuned (from/to, pos, zoom, cuts…) unless --retime; subs are rewritten when a
@@ -81,7 +79,7 @@ def apply_fixes(words, fixes):
 
 def snap_range(db, lv, a, b):
     """A take's edges from its keep.tsv range, snapped to the SOUND (the range is the editorial decision; words
-    don't decide edges — whisper's and even aligned times are unreliable exactly around stumbles):
+    don't decide edges — their times are least reliable exactly around stumbles):
       start in quiet → the next voice onset − LEAD (never before the previous voice has decayed)
       start in voice → the nearest dip between two words (±0.15 s, _audio.word_dip) → midStart
       end in quiet   → where the last voice before it decays + TAIL (never into the next voice)
@@ -134,23 +132,23 @@ def apply_flaw_cuts(frm, to, extras, flaw_cuts):
 
 
 def sub_words(words, frm, to, extras):
-    """Subtitle words: no hesitations, nothing that the take's from/to/cuts remove (by the word's middle)."""
+    """Subtitle words: no hesitations, nothing that the take's from/to/cuts remove (half of the word or more)."""
     cuts = TK.pairs(extras)
     def kept(w):
-        # from/to: a word stays while any real part of it plays — whisper stretches a word over the noise
+        # from/to: a word stays while any real part of it plays — a transcript can stretch a word over the noise
         # before it («είναι» over a throat-clear), so its middle can sit before a trimmed `from`
         if w["end"] <= frm + 0.1 or w["start"] >= to - 0.1:
             return False
-        mid = (w["start"] + w["end"]) / 2
-        return not any(a <= mid <= b for a, b in cuts)
+        gone = sum(max(0.0, min(b, w["end"]) - max(a, w["start"])) for a, b in cuts)
+        return gone < 0.5 * (w["end"] - w["start"])  # not its middle: a slow «0,85» has a closed pause in the middle
     return [w for w in words if not T.is_filler(w["word"]) and kept(w)]
 
 
 def chunk(words, size, cuts=()):
     """Subtitle chunks of ≤ size words that read as phrases: a chunk ends at a sentence end (. ; ! ?), at a
     comma once it has 2 words, before a pause ≥ 0.35 s and never runs across a cut. A word after a sentence end
-    starts with a capital (cuts can join «…StampFly. είναι»). Highlights start 0.05 s early (aligned word
-    starts run ~0.08 s late), never before the previous word ends."""
+    starts with a capital (cuts can join «…StampFly. είναι»). Highlights never start before
+    the previous word ends."""
     out, cur = [], []
     for i, w in enumerate(words):
         w = dict(w)
@@ -159,8 +157,8 @@ def chunk(words, size, cuts=()):
         if first and w["word"][:1].islower():
             w["word"] = w["word"][:1].upper() + w["word"][1:]
         elif not first and greek and w["word"][:1].isupper() and not w["word"].isupper():
-            w["word"] = w["word"][:1].lower() + w["word"][1:]  # whisper capitalises after its own segment breaks
-        w["start"] = round(max(w["start"] - 0.05, words[i - 1]["end"] if i else 0.0), 3)
+            w["word"] = w["word"][:1].lower() + w["word"][1:]
+        w["start"] = round(max(w["start"], words[i - 1]["end"] if i else 0.0), 3)
         cur.append(w)
         nxt = words[i + 1] if i + 1 < len(words) else None
         brk = (len(cur) >= size or w["word"][-1:] in ".;!?" or (w["word"][-1:] == "," and len(cur) >= 2) or nxt is None
@@ -203,7 +201,6 @@ def main():
     p.add_argument("--retime", action="store_true", help="recompute from/to of existing entries too")
     p.add_argument("--force-subs", action="store_true", help="overwrite existing subs/<CODE>.json")
     p.add_argument("--flaws", type=Path, help="flaws.json from find_flaws.py: apply its fix=cut entries")
-    p.add_argument("--hotwords", help="brand names for the per-take subtitle transcription (as transcribe.py)")
     a = p.parse_args()
     _heavy.heavy()  # one heavy job at a time on this machine
 
@@ -228,9 +225,6 @@ def main():
             keep.append((parts[0], parts[1], rng))
     fixes_all = json.loads(a.fixes.read_text(encoding="utf-8")) if a.fixes else {}
     flaws = json.loads(a.flaws.read_text(encoding="utf-8")) if a.flaws else []
-    slices_path = a.transcripts.with_name("slices.json")  # cache of per-take subtitle transcriptions
-    slices = json.loads(slices_path.read_text(encoding="utf-8")) if slices_path.exists() else {}
-    audio_cache, sub_jobs = {}, []
     per_take = isinstance(fixes_all.get("*"), dict) or any(isinstance(v, dict) for v in fixes_all.values())
     media_rel = a.media_const or str(a.media.resolve().relative_to(ROOT / "public"))
 
@@ -253,8 +247,7 @@ def main():
             errors += 1
             continue
         if e.get("pass") == "fast":
-            print(f"  ✗ {code}: {stem} only has the --fast (text-only) transcript — run the deep "
-                  f"pass on the keepers first: transcribe.py <raw dir> --out <transcripts.json>", file=sys.stderr)
+            print(f"  ✗ {code}: {stem} has an old text-only transcript — run transcribe.py on it again", file=sys.stderr)
             errors += 1
             continue
         db = A.file_envelope(media)
@@ -344,39 +337,17 @@ def main():
 
         sp = subs_dir / f"{code}.json"
         if a.force_subs or not sp.exists() or (flaw_cuts and n_applied):
-            # written after the loop: all takes' subtitle slices are transcribed in ONE whisper run
-            sub_jobs.append({"sp": sp, "media": media, "frm": frm, "to": to, "extras": extras, "words": words, "fx": fx})
+            sw = apply_fixes([{"word": w["w"], "start": w["s"], "end": w["e"]} for w in e["words"]
+                              if frm - 0.15 <= (w["s"] + w["e"]) / 2 <= to + 0.1], fx)
+            if a.lang == "el":
+                for w in sw:
+                    w["word"] = w["word"].replace("?", ";")
+            sp.write_text(json.dumps(chunk(sub_words(sw, frm, to, extras), CHUNK, TK.pairs(extras)),
+                                     ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
             sub_how = "subs written"
         else:
             sub_how = "subs kept"
         print(f"  ✓ {code:<5} {src:<16} from={frm:<5g} to={to:<5g} ({how}, {sub_how})  {text}")
-
-    # subtitles from each take's OWN audio (whisper on the played range + forced alignment): the long-file
-    # transcript drops/misplaces words. Missing slices are transcribed together — one whisper run over all of
-    # them glued with silence (transcribe.transcribe_slices): ~5–10 s of fixed cost per call made 10 takes 1.5 min
-    if sub_jobs:
-        todo = [j for j in sub_jobs if f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}" not in slices]
-        if todo:
-            import transcribe as TR
-            for j in todo:
-                if j["media"] not in audio_cache:  # one decode per source file, not one per take
-                    audio_cache[j["media"]] = A.load_audio(j["media"])
-            # reference for the self-check: the long transcript's words inside the played range
-            refs = [[w for w in by_stem.get(j["media"].stem, {}).get("words", []) if j["frm"] <= (w["s"] + w["e"]) / 2 <= j["to"]]
-                    for j in todo]
-            got = TR.transcribe_slices([(audio_cache[j["media"]], j["frm"], j["to"], r) for j, r in zip(todo, refs)],
-                                       a.lang, a.hotwords)
-            for j, ws in zip(todo, got):
-                slices[f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}"] = ws
-            slices_path.write_text(json.dumps(slices, ensure_ascii=False, indent=1), encoding="utf-8")
-    for j in sub_jobs:
-        sw = [{"word": w["w"], "start": w["s"], "end": w["e"]} for w in slices[f"{j['media'].name}@{j['frm']:.2f}-{j['to']:.2f}"]]
-        sw = apply_fixes(sw, j["fx"])
-        if a.lang == "el":
-            for w in sw:
-                w["word"] = w["word"].replace("?", ";")
-        j["sp"].write_text(json.dumps(chunk(sub_words(sw, j["frm"], j["to"], j["extras"]), CHUNK,
-                                            TK.pairs(j["extras"])), ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
 
     codes = [c for c, _, _ in keep]
     if len(rates) > 1:

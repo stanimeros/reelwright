@@ -202,7 +202,7 @@ def main():
     p.add_argument("--out", type=Path, help="default <dir>/footage_index.json")
     p.add_argument("--sheets", type=Path, help="default <dir>/_index")
     p.add_argument("--frames", type=int, default=8, help="evenly spaced frames per file sheet")
-    p.add_argument("--transcribe", action="store_true", help="fast-transcribe clips with speech (whisper small)")
+    p.add_argument("--transcribe", action="store_true", help="transcribe clips with speech")
     p.add_argument("--hotwords", help="brand names for --transcribe")
     p.add_argument("--force", action="store_true", help="re-index files already in the index")
     p.add_argument("--label", nargs=2, metavar=("FILE", "LABELS"), help='set labels: FILE "a, b, c"')
@@ -265,14 +265,10 @@ def main():
         need = [index[f.name] for f in files if index[f.name]["kind"] == "video"
                 and index[f.name]["speech"] >= 0.15 and (a.force or not index[f.name].get("text"))]
         if need:
-            from faster_whisper import WhisperModel
-            print(f"Transcribing {len(need)} clip(s) with speech (whisper small)...", file=sys.stderr)
-            model = WhisperModel("small", device="cpu", compute_type="int8", cpu_threads=8)
+            import transcribe as TR
+            print(f"Transcribing {len(need)} clip(s) with speech...", file=sys.stderr)
             for e in need:
-                segs, _ = model.transcribe(A.load_audio(d / e["file"]), language="el", beam_size=1,
-                                           without_timestamps=True, condition_on_previous_text=False,
-                                           hotwords=a.hotwords)
-                e["text"] = " ".join(s.text.strip() for s in segs).strip()
+                e["text"] = " ".join(w["word"] for w in TR.listen(A.load_audio(d / e["file"]))[0])
 
     entries = sorted(index.values(), key=lambda e: (e.get("created") or "", e["file"]))
     out.write_text(json.dumps(entries, ensure_ascii=False, indent=1), encoding="utf-8")

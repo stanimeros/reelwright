@@ -47,29 +47,28 @@ CLIENT=myclient; CLIP=20261017; C=public/$CLIENT/clips/$CLIP; SRC=src/$CLIENT/co
 ```
 
 1. **Footage in**: move the takes to `$C/raw/` (original names), copy the script to `$C/reel-scripts-$CLIP.txt`.
-2. **Know what was said**
-   - *Script, many takes*: `transcribe.py --fast --hotwords "brand.com" $C/raw --out $C/transcripts.json` → `select_takes.py
-     --transcripts … --script … --takes $C/raw $C/raw/_rejected --out $C/keep.tsv`. Decide the `?` rows yourself: transcribe them
-     deep, the LAST complete take of a line wins, small wording drift is fine. Ask only when a line has no usable take; then
+2. **Know what was said**: `transcribe.py $C/raw --out $C/transcripts.json` — once; everything below reads it.
+   - *Script, many takes*: `select_takes.py --transcripts … --script … --takes $C/raw $C/raw/_rejected --out $C/keep.tsv`.
+     Decide the `?` rows yourself and read how every kept take ENDS (a cut-off take isn't marked): the LAST complete take of a
+     line wins, small wording drift is fine. Ask only when a line has no usable take; then
      `apply_takes.py $C/keep.tsv $C/raw` (rejects move to `_rejected/`, nothing is deleted). Report the mapping in a line or two.
-   - *Free talk*: skip selection. Transcribe deep, read it, and write keep.tsv rows `CODE<tab>take<tab>start-end`: ONE continuous
+   - *Free talk*: skip selection. Read the transcript and write keep.tsv rows `CODE<tab>take<tab>start-end`: ONE continuous
      passage per idea, starting and ending where the speaker really did, no main word repeated in neighbouring lines.
-3. **Deep pass**, keepers only: `transcribe.py --hotwords … $C/raw --out $C/transcripts.json` (Greek is force-aligned).
-4. **Takes + subtitles**: `make_takes.py --transcripts … --keep … --media $C/raw --media-const $CLIENT/clips/$CLIP/media --out $SRC`
+3. **Takes + subtitles**: `make_takes.py --transcripts … --keep … --media $C/raw --media-const $CLIENT/clips/$CLIP/media --out $SRC`
    (short takes: prep first and use `--media $C/media`). It closes every pause; you don't. Read the subs against the script,
    put misspellings in `fixes.json`, re-run with `--fixes … --force-subs`.
-5. **Free talk**: `find_flaws.py --takes $SRC/takes.js --transcripts … --sheet <dir>`, open the sheet (throat-clears, «εεε», restarts,
+4. **Free talk**: `find_flaws.py --takes $SRC/takes.js --transcripts … --sheet <dir>`, open the sheet (throat-clears, «εεε», restarts,
    look-downs at the script: none may play), then `make_takes.py … --flaws $C/flaws.json`. A bad picture under good sound: cover it.
-6. **Cuts**: `check_cuts.py $SRC/takes.js --fix`, then without `--fix`: exit 0, or a "heard …" row you have listened to (the ear
-   misspells brand names and «AI»). Then `check_flow.py $SRC/takes.js --transcripts … --order <codes>`: no `gap`, `end` or `air` rows.
+5. **Cuts**: `check_cuts.py $SRC/takes.js --fix`, then without `--fix`: exit 0 (an edge inside a word fails:
+   move it, or listen if it was on purpose). Then `check_flow.py $SRC/takes.js --transcripts … --order <codes>`: no `gap`, `end` or `air` rows.
    Repeat both after ANY from/to/speed edit.
-7. **Media**: `prep_media.py --keep-names --only $SRC/takes.js $C/raw $C/media` (HDR → SDR, only the played ranges; `--force` after
+6. **Media**: `prep_media.py --keep-names --only $SRC/takes.js $C/raw $C/media` (HDR → SDR, only the played ranges; `--force` after
    the cut changes). Then `grade_footage.py` and open its sheet (cards also need its
    face positions). In a bright room it comes out too dark: keep its white balance and face, set `exposure: -0.12, shadows: 0.02`.
-8. **Composition** (§3), then `register_composition.py`.
-9. **Look**: `render_frames.py --comp <id> --out <dir> --sheet <frames…>` at frame 0, every card and every cut; open the sheet.
+7. **Composition** (§3), then `register_composition.py`.
+8. **Look**: `render_frames.py --comp <id> --out <dir> --sheet <frames…>` at frame 0, every card and every cut; open the sheet.
    `check_export.py <dir>` for text under the platforms' UI. `[TalkCards]` / `[BubbleFeed]` / `[camera]` warnings must be gone.
-10. **Preview**: `check_studio.py <id> --fix`, then tell the user which id to open. Don't render.
+9. **Preview**: `check_studio.py <id> --fix`, then tell the user which id to open. Don't render.
 
 **Script file**: one take per line, `<CODE>  <text>`; other lines (headings, `[visual: …]`) are ignored. Codes: `H` hooks, `I` intro,
 `P<n>a`/`P<n>b` problem → solution, `T` trust, `C` call to action. ~20–30 s. Record top to bottom, retakes right after each other.

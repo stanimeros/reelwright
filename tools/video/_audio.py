@@ -23,6 +23,13 @@ SR = 16000
 HOP = 0.01  # envelope resolution (s)
 
 
+def speech_spans(audio, min_silence=1.0, pad=0.4):
+    """[(start, end)] s of speech in a 16 kHz array (Silero VAD, the copy that ships with faster-whisper)."""
+    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    o = VadOptions(min_silence_duration_ms=int(min_silence * 1000), speech_pad_ms=int(pad * 1000))
+    return [(s["start"] / SR, s["end"] / SR) for s in get_speech_timestamps(audio, o)]
+
+
 def load_audio(path, sr=SR):
     """Decode any media file to mono float32 at `sr` via ffmpeg (no PyAV)."""
     r = subprocess.run(

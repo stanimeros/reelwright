@@ -164,7 +164,8 @@ def main():
     words = []
     if meta["has_audio"] and not a.no_speech:
         import transcribe as TR
-        words, _, lang = TR.whisper_words(A.load_audio(video), "turbo", a.lang)
+        lang = a.lang or "auto"
+        words, _ = TR.listen(A.load_audio(video), lang)
         words = TR.drop_hallucinations(words)
     lens = [s["to"] - s["from"] for s in shots]
     third = dur / 3

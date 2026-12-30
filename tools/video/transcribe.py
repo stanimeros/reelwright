@@ -1,26 +1,20 @@
 #!/usr/bin/env python3
 """
-transcribe.py — transcription with word times that sit on the sound.
+transcribe.py — what was said and when, in one pass.
 
-  tools/video/transcribe.py <dir|files> --out <clip>/transcripts.json [--hotwords "brand.com"]   # batch
-  tools/video/transcribe.py <media> --subs-out <subs.json>                                      # one clip
-  tools/video/transcribe.py <dir|files> --out transcripts.json --align-only                     # re-align
+  tools/video/transcribe.py <dir|files> --out <clip>/transcripts.json     # batch
+  tools/video/transcribe.py <media> --subs-out <subs.json>                # one clip, 3-word subtitle chunks
 
-Batch output: {"<file>": {created, dur, onset, text, words: [{w, s, e, p, s0, e0, a}], flags, aligned}};
+Batch output: {"<file>": {created, dur, onset, lang, model, text, words: [{w, s, e}], flags, aligned}};
 incremental (files already in --out are skipped unless --force), rewritten after every file.
 
-How (2026-12-15, measured on the 20261215 vlog):
-  * whisper on the Apple GPU (mlx-whisper; faster-whisper on the CPU when mlx isn't there). The full-file pass
-    uses large-v3-turbo (~10 s per minute of footage): it only has to FIND the lines — each take's subtitles
-    are re-transcribed with large-v3 on that take alone (transcribe_slices, called by make_takes.py).
-  * hesitations are written out: a prompt of Greek fillers makes whisper write «εεε / ε / μμ» as words instead
-    of stretching the next word over them (_text.FILLER_PROMPT); they are never subtitled.
-  * Greek words are FORCE-ALIGNED to the sound (_align.py, a Greek wav2vec2 CTC model): whisper's own times
-    drift 0.1–1 s around hesitations and restarts. s0/e0 = whisper's times, a = alignment score (< 0.3: text
-    and sound disagree — often a word whisper invented). --align-only re-aligns existing entries.
-  * --fast: identification pass (small model, text only) for select_takes.py; --model to override.
-  * hallucinations on near-silent / very short takes are flagged (flags: phrase / low-energy / too-short) and
-    ignored by select_takes.py; --subs-out drops them.
+  * Cohere Transcribe 2 (_cohere.py) writes the words, the hesitations («εμ») and the word times. Everything after it
+    — take selection, cuts, subtitles, checks — reads this one transcript.
+  * Fallback, only when Cohere can't run (no Apple GPU, not installed): tinyasr (_tinyasr.py; el en es it pt). Its times
+    are ~0.1 s off, so its entries are not `aligned` and check_cuts.py doesn't judge words by them.
+  * Brand names it misspells: `fixes.json` of make_takes.py.
+  * text on near-silent / very short takes is flagged (flags: phrase / low-energy / too-short) and ignored by
+    select_takes.py; --subs-out drops stock phrases («υπότιτλοι …»).
 """
 import argparse
 import sys
@@ -109,160 +103,19 @@ def flags_for(text, words, dur, db, lv, min_dur):
     return flags
 
 
-VAD = {"min_silence_duration_ms": 1000, "speech_pad_ms": 400}
-
-
-def align(audio, words):
-    """words [{word, start, end, p}] → forced-aligned start/end (_align.py); whisper's kept as s0/e0, score as a."""
-    import _align as AL
-    al = AL.align_words(audio, [{"w": w["word"], "s": w.get("s0", w["start"]), "e": w.get("e0", w["end"])} for w in words])
-    for w, x in zip(words, al):
-        if "a" in x:
-            w["s0"], w["e0"] = x["s0"], x["e0"]
-            w["start"], w["end"], w["a"] = x["s"], x["e"], x["a"]
-    return words
-
-
-MLX_REPOS = {"large-v3": "mlx-community/whisper-large-v3-mlx", "large-v3-turbo": "mlx-community/whisper-large-v3-turbo",
-             "turbo": "mlx-community/whisper-large-v3-turbo", "small": "mlx-community/whisper-small-mlx"}
-_cpu_models = {}
-
-
-def has_mlx():
+def listen(audio, lang="el"):
+    """([{word, start, end}], model name) of a 16 kHz array; ([], "") when there is no speech in it."""
+    if not A.speech_spans(audio):
+        return [], ""
     try:
-        import mlx_whisper  # noqa: F401
-        return True
-    except ImportError:
-        return False
-
-
-def whisper_words(audio, model_name, lang, prompt=None, hotwords=None, vad=True, text_only=False, backend="auto",
-                  hallucination=True):
-    """Transcribe a 16 kHz array → ([{word, start, end, p}], text, language). Backend "mlx" (Apple GPU,
-    mlx-whisper: large-v3 ≈ 4× faster than faster-whisper on the CPU, same text — measured 60 s of Greek in
-    14.8 s vs 58 s) when installed, else faster-whisper on the CPU (which skips silence ≥ 1 s with its VAD).
-    Hotwords join the prompt on mlx."""
-    use_mlx = backend == "mlx" or (backend == "auto" and has_mlx())
-    if use_mlx:
-        import mlx_whisper
-        from faster_whisper.vad import VadOptions, get_speech_timestamps
-        # no VAD clipping on the GPU: whisper pays a full 30 s window per clip, so 34 short speech spans took
-        # 158 s vs 62 s for the whole 342 s file (20261215 IMG_1496); silent windows are cheap. A file with no
-        # speech at all is still skipped. hallucination_silence_threshold drops «Υπότιτλοι AUTHORWAVE»-type
-        # inventions in long silences (+8 s).
-        if vad and not get_speech_timestamps(audio, VadOptions(**VAD)):
-            return [], "", lang
-        pr = " ".join(x for x in (prompt, hotwords) if x) or None
-        r = mlx_whisper.transcribe(audio, path_or_hf_repo=MLX_REPOS.get(model_name, model_name), language=lang,
-                                   word_timestamps=not text_only, initial_prompt=pr, condition_on_previous_text=False,
-                                   verbose=None, **({} if text_only or not hallucination else {"hallucination_silence_threshold": 1.0}))
-        if text_only:
-            return [], " ".join(sg["text"].strip() for sg in r["segments"]).strip(), r.get("language", lang)
-        words = [{"word": w["word"].strip(), "start": round(w["start"], 3), "end": round(w["end"], 3),
-                  "p": round(w.get("probability", 1.0), 2)}
-                 for sg in r["segments"] for w in sg.get("words", []) if w["word"].strip()]
-        return words, " ".join(w["word"] for w in words), r.get("language", lang)
-    from faster_whisper import WhisperModel
-    name = "large-v3-turbo" if model_name == "turbo" else model_name
-    if name not in _cpu_models:
-        _cpu_models[name] = WhisperModel(name, device="cpu", compute_type="int8", cpu_threads=8)
-    skip = {"vad_filter": True, "vad_parameters": VAD} if vad else {}
-    if text_only:
-        ss, info = _cpu_models[name].transcribe(audio, language=lang, beam_size=1, without_timestamps=True,
-                                                condition_on_previous_text=False, hotwords=hotwords, **skip)
-        return [], " ".join(sg.text.strip() for sg in ss).strip(), info.language
-    ss, info = _cpu_models[name].transcribe(audio, language=lang, word_timestamps=True, hotwords=hotwords,
-                                            initial_prompt=prompt, condition_on_previous_text=False, **skip)
-    words = [{"word": w.word.strip(), "start": round(w.start, 3), "end": round(w.end, 3), "p": round(w.probability, 2)}
-             for sg in ss for w in (sg.words or []) if w.word.strip()]
-    return words, " ".join(w["word"] for w in words), info.language
-
-
-SLICE_TRIES = ({"hallucination": True, "hot": True}, {"hallucination": False, "hot": True},
-               {"hallucination": False, "hot": False})
-
-
-def transcribe_slices(items, lang="el", hotwords=None, pad=0.3, model="large-v3"):
-    """Words heard in many ranges, each take on its own: [(audio, a, b, ref_words)] → [words] per range (ref_words =
-    transcripts.json words of the long transcript inside the range), one whisper call each
-    (model loaded once, ~5–10 s per take on the GPU, random seed fixed → the same result every run).
-    Self-checked: whisper on short slices is unstable — on the 20261215 vlog every single setting broke some
-    take (an empty take, the hotwords copied instead of the speech, half a take skipped, «σας ευχαριστούμε»
-    invented). So each result is compared with ref_words (the long transcript's words for that range): unless
-    ≥ 80 % of the reference was heard and ≥ 60 % of what was heard is in it, the next setting in SLICE_TRIES is
-    tried; the best result is kept — and if none heard most of the take, the long transcript's words are used. Only words
-    inside the range are kept; hesitation/hallucination phrases never reach the subtitles."""
-    import difflib
-    import numpy as np
-    out = []
-    for audio, a, b, ref in items:
-        refn = [T.norm(w["w"]) for w in ref if T.norm(w["w"]) and not T.is_filler(w["w"])]
-        best, best_r = [], -1.0
-        for tr in SLICE_TRIES:
-            try:
-                import mlx.core as mx
-                mx.random.seed(0)
-            except ImportError:
-                pass
-            t0 = max(0.0, a - pad)
-            seg = audio[int(t0 * A.SR): int((b + pad) * A.SR)]
-            words, _, _ = whisper_words(seg, model, lang, prompt=T.FILLER_PROMPT, hotwords=hotwords if tr["hot"] else None,
-                                        vad=False, hallucination=tr["hallucination"])
-            ws = [{**w, "start": round(w["start"] + t0, 3), "end": round(w["end"] + t0, 3)} for w in drop_hallucinations(words)]
-            ws = [w for w in ws if a - 0.15 <= (w["start"] + w["end"]) / 2 <= b + 0.1]
-            got = [T.norm(w["word"]) for w in ws if T.norm(w["word"]) and not T.is_filler(w["word"])]
-            if refn:  # recall: how much of the reference was heard (a skipped half-take fails); precision: no inventions
-                same = sum(m.size for m in difflib.SequenceMatcher(None, got, refn).get_matching_blocks())
-                rec, prec = same / len(refn), (same / len(got) if got else 0.0)
-            else:
-                rec = prec = 1.0 if got else 0.0
-            r = min(rec, prec + 0.2)
-            if r > best_r:
-                best, best_r = ws, r
-            if rec >= 0.8 and prec >= 0.6:
-                break
-        if refn and best_r < 0.6:
-            # no setting heard most of the take (whisper on GPU is order-sensitive — 20261215 P2, a take that
-            # starts mid-sentence, came back as its second half): the long transcript's words for the range
-            out.append([dict(w) for w in ref])
-            continue
-        if lang == "el" and best:
-            # align on the take ONLY (silence outside it): given the neighbouring speech, the aligner slid
-            # «Δηλαδή αν έχει…» back onto the «…ύψος» before a take that starts mid-sentence (20261215 P2)
-            i0, i1 = int(max(0.0, a - 0.02) * A.SR), int((b + 0.02) * A.SR)
-            only = np.zeros_like(audio)
-            only[i0:i1] = audio[i0:i1]
-            best = align(only, best)
-        out.append([word_json(w) for w in best])
-    return out
-
-
-def run(model, path, lang, fast=False, hotwords=None, vad=True, fillers=True, aligned=True, backend="auto"):
-    audio = A.load_audio(path)
-    db = A.envelope_db(audio)
-    lv = A.Levels(db)
-    onset = A.speech_onset(db, lv)
-    dur = len(audio) / A.SR
-    words, text, used = whisper_words(audio, model, lang, prompt=T.FILLER_PROMPT if (fillers and not fast) else None,
-                                      hotwords=hotwords, vad=vad, text_only=fast, backend=backend)
-    if fast:
-        return text, [], dur, onset, db, lv, used
-    if aligned and words:
-        words = align(audio, words)
-    elif words and onset is not None and words[0]["start"] < onset - 0.05:
-        # whisper glues leading silence onto the first word
-        words[0]["start"] = round(min(onset, words[0]["end"] - 0.05), 3)
-    text = " ".join(w["word"] for w in words)
-    return text, words, dur, onset, db, lv, used
-
-
-def word_json(w):
-    """transcripts.json word: w/s/e (+ p whisper confidence, s0/e0 whisper times + a alignment score if aligned)."""
-    out = {"w": w["word"], "s": w["start"], "e": w["end"]}
-    for x in ("p", "s0", "e0", "a"):
-        if x in w:
-            out[x] = w[x]
-    return out
+        import _cohere
+        return _cohere.listen(audio, lang), "cohere"
+    except (ImportError, RuntimeError, OSError) as e:
+        import _tinyasr
+        if not _tinyasr.supports(lang):
+            raise
+        print(f"  ⚠ Cohere can't run ({e}) — using tinyasr", file=sys.stderr)
+        return _tinyasr.listen(audio, lang), "tinyasr"
 
 
 def chunk(words, size):
@@ -281,29 +134,19 @@ def main():
     g.add_argument("--subs-out", type=Path, help="write chunked subtitle JSON (single input)")
     g.add_argument("--out", type=Path, help="write/update batch transcripts JSON")
     p.add_argument("--lang", default="el", help="language code, or 'auto'")
-    p.add_argument("--fast", action="store_true", help="identification pass: small model, text only (see above)")
-    p.add_argument("--model", help="default large-v3-turbo, or small with --fast")
-    p.add_argument("--hotwords", help="brand/Latin names to bias toward, e.g. \"stanimeros.com\"")
     p.add_argument("--force", action="store_true", help="re-transcribe files already in --out")
-    p.add_argument("--align-only", action="store_true", help="(re-)align the existing deep entries of these files, no whisper run")
     a = p.parse_args()
     _heavy.heavy()  # one heavy job at a time on this machine
-    lang = None if a.lang in ("auto", "") else a.lang
-    if a.fast and a.subs_out:
-        sys.exit("error: --fast has no word timestamps; it can't write --subs-out")
-    # deep pass default = turbo: the long transcript only has to FIND the lines (and time the cuts after forced
-    # alignment); each take's subtitles are re-transcribed with large-v3 by make_takes (transcribe_slices)
-    a.model = a.model or ("small" if a.fast else "large-v3-turbo")
     files = collect(a.inputs)
-    do_align = not a.fast and lang == "el"
-    if a.align_only and not a.out:
-        sys.exit("error: --align-only needs --out <transcripts.json>")
     if not files:
         sys.exit("error: no media files found")
+    if a.subs_out and len(files) != 1:
+        sys.exit("error: --subs-out takes exactly one media file")
 
     existing = {}
     if a.out and a.out.exists():
         existing = json.loads(a.out.read_text(encoding="utf-8"))
+
     # a take renamed "<CODE>_<name>" by apply_takes.py is still "<name>" in the JSON
     def key(f):
         if f.name in existing:
@@ -311,43 +154,23 @@ def main():
         m = PREFIX_RE.match(f.name)
         return m.group(1) if m and m.group(1) in existing else None
 
-    # a fast (text-only) entry still needs the deep pass; a deep entry satisfies both
-    done = lambda f: key(f) is not None and (a.fast or existing[key(f)].get("pass") != "fast")  # noqa: E731
-    todo = files if (a.subs_out or a.force) else [f for f in files if not done(f)]
-    if a.subs_out and len(files) != 1:
-        sys.exit("error: --subs-out takes exactly one media file")
-    if not todo and not a.align_only:
+    # "pass": "fast" = a text-only entry of the old two-pass tool: no word times, do it again
+    todo = files if (a.subs_out or a.force) else [f for f in files if key(f) is None or existing[key(f)].get("pass") == "fast"]
+    if not todo:
         print(f"✓ all {len(files)} file(s) already in {a.out} (use --force to redo)")
         return
 
-    if a.align_only:
-        n = 0
-        for f in files:
-            k = key(f)
-            if k is None or existing[k].get("pass") != "deep":
-                print(f"  - {f.name}: no deep transcript — skipped", file=sys.stderr)
-                continue
-            ws = [{"word": w["w"], "start": w["s"], "end": w["e"], **{x: w[x] for x in ("p", "s0", "e0") if x in w}}
-                  for w in existing[k]["words"]]
-            existing[k]["words"] = [word_json(w) for w in align(A.load_audio(f), ws)]
-            existing[k]["aligned"] = True
-            a.out.write_text(json.dumps(existing, ensure_ascii=False, indent=1), encoding="utf-8")
-            n += 1
-            print(f"  ✓ aligned {f.name}", file=sys.stderr)
-        print(f"✓ {n} transcript(s) aligned → {a.out}")
-        return
-
-    model = a.model
-    print(f"whisper {model} on {'the GPU (mlx)' if has_mlx() else 'the CPU (faster-whisper)'}", file=sys.stderr)
-
     for n, f in enumerate(todo, 1):
         print(f"[{n}/{len(todo)}] {f.name}", file=sys.stderr)
-        text, words, dur, onset, db, lv, used_lang = run(model, f, lang, a.fast, a.hotwords, aligned=do_align)
+        audio = A.load_audio(f)
+        db = A.envelope_db(audio)
+        lv = A.Levels(db)
+        onset, dur = A.speech_onset(db, lv), len(audio) / A.SR
+        words, model = listen(audio, a.lang)
+        text = " ".join(w["word"] for w in words)
         flags = flags_for(text, words, dur, db, lv, 1.2)
         if a.subs_out:
-            subs = chunk([w for w in words if not T.is_filler(w["word"])], 3)  # hesitations: never subtitled
-            subs = [s for s in subs if not (norm(s["text"]) in HALLUCINATIONS or HALLUCINATION_RE.search(s["text"]))
-                    and s["end"] > s["start"]]
+            subs = chunk([w for w in drop_hallucinations(words) if not T.is_filler(w["word"])], 3)  # hesitations: never subtitled
             a.subs_out.parent.mkdir(parents=True, exist_ok=True)
             a.subs_out.write_text(json.dumps(subs, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"✓ {len(subs)} chunks → {a.subs_out}" + (f"  (flags: {', '.join(flags)})" if flags else ""))
@@ -355,15 +178,14 @@ def main():
                 print(f"  [{s['start']:.2f}–{s['end']:.2f}] {s['text']}")
             return
         existing[key(f) or f.name] = {
-            "pass": "fast" if a.fast else "deep",
             "created": creation_time(f),
             "dur": round(dur, 3),
             "onset": None if onset is None else round(onset, 2),
-            "lang": used_lang,
+            "lang": a.lang,
+            "model": model,
             "text": text,
-            "words": [word_json(w) for w in words],
-            "aligned": bool(do_align and words),
-            "fillers": not a.fast,
+            "words": [{"w": w["word"], "s": w["start"], "e": w["end"]} for w in words],
+            "aligned": model == "cohere",
             "flags": flags,
         }
         a.out.parent.mkdir(parents=True, exist_ok=True)

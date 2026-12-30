@@ -23,7 +23,7 @@ if [[ "${1:-}" == "--recreate" ]] || ! "$VENV/bin/python" -c "import sys" >/dev/
   uv venv --clear --python "$PYVER" "$VENV"
 fi
 uv pip install --python "$VENV/bin/python" -r "$(dirname "$0")/requirements.txt"
-"$VENV/bin/python" -c "import faster_whisper, numpy; print('✓ venv ok: faster-whisper', faster_whisper.__version__, 'numpy', numpy.__version__)"
+"$VENV/bin/python" -c "import faster_whisper, numpy; print('✓ venv ok: numpy', numpy.__version__)"
 "$VENV/bin/python" -c "import cv2; print('✓ opencv', cv2.__version__)"
 [[ "$(uname)" == Darwin ]] && "$VENV/bin/python" -c "import Vision, Quartz, objc; print('✓ pyobjc Vision/Quartz', objc.__version__)"
 "$VENV/bin/python" -m playwright install chromium >/dev/null && echo "✓ playwright chromium"

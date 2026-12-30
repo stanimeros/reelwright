@@ -30,8 +30,8 @@ You film. The agent edits. You preview in Remotion Studio and say "render it".
   (Apple Vision OCR), loudness and true-peak problems, dead air, black or frozen frames.
 - **Sounds by meaning.** `<Sfx src="ding" />`, `"thud"`, `"swoop-up"` — a CC0 set is generated
   from code, levels are measured in dB relative to the voice, and repeated accents are flagged.
-- **Any language.** Built and used daily in Greek and English (faster-whisper large-v3,
-  brand-name hotwords, ElevenLabs voice-overs).
+- **Any language.** Built and used daily in Greek and English (Cohere Transcribe 2, 14 languages;
+  ElevenLabs voice-overs).
 
 ## Quick start
 
@@ -69,7 +69,7 @@ A few highlights from the toolbox:
 
 | Tool | Does |
 |---|---|
-| `transcribe.py` | faster-whisper, fast identify pass + word-timed deep pass, hallucination flags |
+| `transcribe.py` | Cohere Transcribe 2: words, hesitations and word times in one pass (tinyasr as fallback) |
 | `select_takes.py` | match takes to script lines, keep the last complete take, flag clipped starts |
 | `make_takes.py` / `check_cuts.py` | audio-measured in/out points, pause jump-cuts, frame-accurate verification |
 | `grade_footage.py` | per-take face exposure / white balance so all takes match |

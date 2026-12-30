@@ -8,7 +8,7 @@ caption_reel.py — write a post caption for a finished reel with the agent CLI
 Reads what is SAID from the reel's own subtitles in src/ (subs/<CODE>.json of
 the version's codes, in order — e.g. 20261019-v1-shifts → the "-v1-shifts"
 entry of ReelVideo_20261019.jsx; classic clips: clip_subs.json); only when no
-subtitles are found it transcribes the video (transcribe.py --fast). Plus the
+subtitles are found it transcribes the video (transcribe.py). Plus the
 client's voice: public/<client>/briefs/{profile,content-style}.md when they
 exist, and the STYLE comes from real examples — caption.txt files of the
 client's other reels (the user's own words beat any rule). The agent copies their
@@ -70,7 +70,7 @@ def subtitles_text(client, name):
 def transcript(video):
     with tempfile.TemporaryDirectory() as d:
         out = Path(d) / "t.json"
-        subprocess.run([sys.executable, str(HERE / "transcribe.py"), "--fast", str(video), "--out", str(out)],
+        subprocess.run([sys.executable, str(HERE / "transcribe.py"), str(video), "--out", str(out)],
                        capture_output=True, text=True)
         if not out.exists():
             return ""

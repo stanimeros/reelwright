@@ -149,7 +149,7 @@ def word_notes(take, words, db, lv, covered):
     first = next((w for w in ws if not T.is_filler(w["w"]) and w["s"] >= frm - 0.05), None)
     if first and T.norm(first["w"]) in T.SOFT_FILLERS:
         note("opener", f"take opens with «{first['w']}»", first["s"], first["e"])
-    if any("a" in w for w in words):                                   # aligned: voice with no word on it
+    if words:                                                          # voice with no word on it
         for rs, re_ in regions(db, lv):
             if re_ - rs >= 0.25 and frm < rs and re_ < to and not any(w["s"] - 0.15 < re_ and w["e"] + 0.25 > rs for w in ws) \
                     and not any(c0 < re_ and c1 > rs for c0, c1 in covered):

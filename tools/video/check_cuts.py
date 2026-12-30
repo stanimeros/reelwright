@@ -16,12 +16,8 @@ playback speed included):
              (`midEnd: true` on a shot = a deliberate cut inside continuous speech,
              e.g. dropping the rest of a sentence: its end is reported, never fixed;
              `midStart: true` = the same for a start in the dip between two touching words)
-  * words: with a forced-aligned transcripts.json (transcribe.py) next to the media folder, no edge — not
-      even a deliberate midStart/midEnd one — may fall inside a word (20261215: «drone», «είναι», «ύψος»)
-  * listening (automatic with a forced-aligned transcript): the start and end of every played part, as cut
-      (Greek CTC model, ~50 ms per edge),
-      and the words it hears must match the take's words — a missing last word or a fragment before the
-      first one fails (the check that matches what the user hears)
+  * words: with a transcripts.json (transcribe.py) next to the media folder, no edge — not even a deliberate
+      midStart/midEnd one — may fall inside a word (20261215: «drone», «είναι», «ύψος»); hesitations don't count
   * a composition file next to a takes.js is checked through that takes.js
 
 Usage:
@@ -46,6 +42,7 @@ import _heavy  # noqa: E402
 
 import _audio as A  # noqa: E402
 import _takes as TK  # noqa: E402
+import _text as T  # noqa: E402
 
 
 
@@ -60,13 +57,13 @@ class Ctx:
         self.warned = 0
 
     def words(self, clip):
-        """Forced-aligned words of a clip (transcribe.py) from the transcripts.json next to its media folder:
-        [(word, start, end)] of the words the aligner is sure of (score ≥ 0.3); [] if not aligned."""
+        """[(word, start, end)] of a clip from the transcripts.json next to its media folder, hesitations left out;
+        [] if its word times aren't exact (`aligned`)."""
         tj = clip.parent.parent / "transcripts.json"
         if tj not in self.trans:
             self.trans[tj] = json.loads(tj.read_text(encoding="utf-8")) if tj.exists() else {}
         e = TK.clip_entry(self.trans[tj], clip.stem)
-        return [(w["w"], w["s"], w["e"]) for w in e["words"] if w.get("a", 1) >= 0.3] if e and e.get("aligned") else []
+        return [(w["w"], w["s"], w["e"]) for w in e["words"] if w.get("a", 1) >= 0.3 and not T.is_filler(w["w"])] if e and e.get("aligned") else []
 
     def audio(self, clip):
         if clip not in self.audios:
@@ -109,59 +106,6 @@ def detect_speed(path):
         if m:
             return float(m.group(1))
     return 1.0
-
-
-def _norm(w):
-    import unicodedata
-    w = unicodedata.normalize("NFD", w.lower())
-    return re.sub(r"[^\w]", "", "".join(c for c in w if unicodedata.category(c) != "Mn"))
-
-
-def _edge_match(heard_words, expected, at_end):
-    """Does the expected word sit right AT the start (or end) of what was heard? Letter-level and fuzzy (the CTC
-    ear runs words together — «των 50 ευρώ» → «περιντευρω» — and misspells), but at most one stray letter
-    before the first word / after the last: «ως δηλαδή» (a fragment of «ύψος») fails, «ο πότε» ≈ «οπότε» passes."""
-    import difflib
-    import _align as AL
-    e = _norm(AL.spell(expected))
-    h = _norm("".join(heard_words))
-    if not e or not h:
-        return True
-    cands = [h[-len(e) - k: len(h) - k] for k in (0, 1)] if at_end else [h[k: k + len(e)] for k in (0, 1)]
-    return max(difflib.SequenceMatcher(None, c, e).ratio() for c in cands if c) >= 0.6
-
-
-def listen_part(ctx, clip, label, frm, to, subs, win=1.2):
-    """LISTEN to the first and last `win` s of a played part, exactly as cut (the Greek CTC model's
-    greedy decode — _align.hear, ~50 ms), and compare with the take's words: the LAST heard word must be the
-    last expected word (else the end clips it — 20261215: ending at 27.69 the ear heard «…open source», no
-    «drone»), the FIRST heard word one of the first two expected (else a fragment of the previous word, or a
-    word the transcript doesn't have, comes first). Prints what it heard: a mismatch can also be a transcript
-    error (D1 20261215 really says «αγόρασα λοιπόν ένα drone») — look before changing a cut."""
-    import _align as AL
-    # expected = what we MEAN to play: the take's subtitle words (subs/<CODE>.json, hesitations already out),
-    # placed by their (aligned) times — a word counts for this part if it starts before its end and ends
-    # after its start, so a clipped last word stays expected and fails
-    exp = [w for w, s_, e_ in subs if s_ < to - 0.05 and e_ > frm + 0.05]
-    if not exp:
-        return
-    audio = ctx.audio(clip)
-    head = AL.hear(audio, frm, min(to, frm + win))
-    tail = AL.hear(audio, max(frm, to - win), to)
-    # start: nothing before the first expected word (a fragment «ως» of «ύψος» shows up as an extra word)
-    ok_h = not head or _edge_match(head[:2], exp[0], at_end=False)
-    ok_t = not tail or _edge_match(tail[-2:], exp[-1], at_end=True)
-    ctx.report(ok_h, label, f"start heard «{' '.join(head[:4]).lower()}…»" + ("" if ok_h else f" — expected «{' '.join(exp[:3])}…»"))
-    ctx.report(ok_t, label, f"end heard «…{' '.join(tail[-4:]).lower()}»" + ("" if ok_t else f" — expected «…{' '.join(exp[-3:])}» (last word clipped?)"))
-
-
-def sub_words(takes_path, rest):
-    """[(word, start, end)] of a take's subtitles (subs/<CODE>.json next to takes.js), [] if none."""
-    m = re.search(r'subs:\s*"([^"]+)"', rest)
-    sp = takes_path.parent / "subs" / f"{m.group(1)}.json" if m else None
-    if not sp or not sp.exists():
-        return []
-    return [(w["word"], w["start"], w["end"]) for c in json.loads(sp.read_text(encoding="utf-8")) for w in c.get("words", [])]
 
 
 def check_shots(path, text, ctx):
@@ -214,13 +158,12 @@ def check_shots(path, text, ctx):
             mid_end = (i == n_parts - 1 and re.search(r"\bmidEnd:\s*true", rest) is not None) or (2 * i + 1) in trim_after
             mid_start = (i == 0 and re.search(r"\bmidStart:\s*true", rest) is not None) or (2 * i - 1) in trim_after
             edits += check_part(ctx, db, lv, label, p_from, p_to, speed, from_span, to_span, what_from, what_to, mid_end, mid_start)
-            # no edge may split a word — deliberate mid-sentence edges included (aligned words only)
-            for w, ws, we in ctx.words(clip):
-                for t, what in ((p_from, what_from), (p_to, what_to)):
-                    if ws + 0.1 < t < we - 0.1:  # aligned word cores are ±0.1 s: a hint, the listening check decides
-                        ctx.warn(label, f"{what}={fmt(t)} may split «{w}» (aligned {ws:.2f}–{we:.2f}) — see what the ear heard below")
-            if ctx.words(clip):  # forced-aligned transcript → listen to the edges (the check that matches the ear)
-                listen_part(ctx, clip, label, p_from, p_to, sub_words(path, rest))
+            # no edge may split a word — deliberate mid-sentence edges included; a trim cuts inside a held vowel on purpose
+            for t, what, trimmed in ((p_from, what_from, 2 * i - 1 in trim_after), (p_to, what_to, 2 * i + 1 in trim_after)):
+                for w, ws, we in [] if trimmed else ctx.words(clip):
+                    tol = min(WORD_TOL, 0.35 * (we - ws))
+                    if ws + EARLY + tol < t < we - tol:
+                        ctx.report(False, label, f"{what}={fmt(t)} cuts «{w}» in half ({ws:.2f}–{we:.2f})")
     return edits
 
 
@@ -317,6 +260,8 @@ def check_file(path, ctx):
     return []
 
 
+EARLY = 0.045     # Cohere starts a word this much before its first sound (median)
+WORD_TOL = 0.1    # word times are good to this (s): on 65 words, every end cut 0.2 s short was caught, 97 % of good ones passed
 MARGIN = 0.06     # min clearance cut↔voice (s)
 MAX_INNER = TK.KEEP / 2  # --fix moves a pause cut's edge at most this far: further = it would play the closed pause again
 BY_HAND = "not moved (it would reopen the pause): a deliberate cut in a fading vowel or a dropped phrase belongs in `trims`"
