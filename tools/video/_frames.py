@@ -123,7 +123,7 @@ def _font(px):
     return _fonts[px]
 
 
-def put_text(img, text, org, scale=0.5, color=WHITE, thick=1):
+def put_text(img, text, org, scale=0.5, color=WHITE):
     """Draw `text` (any script, Greek included) in place; org = baseline-left
     like cv2.putText. scale 0.5 ≈ 16 px."""
     from PIL import Image, ImageDraw

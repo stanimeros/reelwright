@@ -78,15 +78,6 @@ def listen(audio, lang="el"):
         return _tinyasr.listen(audio, lang), "tinyasr"
 
 
-def chunk(words, size):
-    out = []
-    for i in range(0, len(words), size):
-        c = words[i:i + size]
-        out.append({"start": c[0]["start"], "end": c[-1]["end"],
-                    "text": " ".join(w["word"] for w in c), "words": c})
-    return out
-
-
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("inputs", nargs="+", help="media files and/or folders of takes")
@@ -129,7 +120,7 @@ def main():
         words, model = listen(audio, a.lang)
         text = " ".join(w["word"] for w in words)
         if a.subs_out:
-            subs = chunk([w for w in words if not T.is_filler(w["word"])], 3)  # hesitations: never subtitled
+            subs = T.chunk([w for w in words if not T.is_filler(w["word"])], 3)  # hesitations: never subtitled
             a.subs_out.parent.mkdir(parents=True, exist_ok=True)
             a.subs_out.write_text(json.dumps(subs, ensure_ascii=False, indent=2), encoding="utf-8")
             print(f"✓ {len(subs)} chunks → {a.subs_out}")

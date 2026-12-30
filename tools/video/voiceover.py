@@ -83,6 +83,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import _venv  # noqa: E402,F401
+import _text as T  # noqa: E402
 from _paths import ROOT  # noqa: E402
 
 API = "https://api.elevenlabs.io"
@@ -244,14 +245,7 @@ def words_from_alignment(al):
 
 
 def chunk(words, lang):
-    out = []
-    for i in range(0, len(words), CHUNK_WORDS):
-        ws = [dict(w) for w in words[i:i + CHUNK_WORDS]]
-        if lang == "el":
-            for w in ws:
-                w["word"] = w["word"].replace("?", ";")
-        out.append({"start": ws[0]["start"], "end": ws[-1]["end"], "text": " ".join(w["word"] for w in ws), "words": ws})
-    return out
+    return T.chunk([{**w, "word": w["word"].replace("?", ";")} if lang == "el" else dict(w) for w in words], CHUNK_WORDS)
 
 
 def speech_span(mp3: Path):
