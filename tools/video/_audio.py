@@ -285,8 +285,8 @@ def cut_before(db, lv, onset, pad=0.08):
 
 
 def utterance_end(db, t_hint, lv=None, bridge=0.3, max_ext=1.0):
-    """End of a whole utterance whose last word whisper places at `t_hint`
-    (whisper word ends can be 0.1-0.5 s early, e.g. "Excel" ending 0.5 s
+    """End of a whole utterance whose last word the transcript places at `t_hint`
+    (word ends can be 0.1-0.5 s early, e.g. "Excel" ending 0.5 s
     before the voice does). Follows the speech forward, bridging pauses up to
     `bridge` s, until real silence; never more than `max_ext` past t_hint.
     Use for the END OF A TAKE, where nothing after the line is wanted."""
@@ -346,7 +346,7 @@ def pause_cuts(db, lv, min_pause=0.6, pad=0.08, min_cut=0.2, t_from=0.0, t_to=No
 def flatness(audio, sr=SR, hop=0.05):
     """Spectral flatness per `hop` window (0..1): ~0.1–0.25 for voiced speech (vowels have harmonics),
     ≥0.33 for noise — a throat-clear, cough, breath into the mic, a bump. Index i covers [i*hop, (i+1)*hop).
-    Measured 20261215 IMG_1496 74.4–74.95 s (throat-clear whisper called «Εμ»): 0.34–0.45 at speech level."""
+    Measured 20261215 IMG_1496 74.4–74.95 s (a throat-clear): 0.34–0.45 at speech level."""
     n = int(sr * hop)
     k = len(audio) // n
     if k == 0:
@@ -358,7 +358,7 @@ def flatness(audio, sr=SR, hop=0.05):
 
 def word_dip(db, t, window=0.15, min_drop=10.0):
     """Best cut point between two words that TOUCH (no silence between them): of the local minima of the
-    envelope within ±window of t (whisper's boundary between the words) that lie ≥ min_drop dB under the
+    envelope within ±window of t (the transcript's boundary between the words) that lie ≥ min_drop dB under the
     louder side within 0.25 s, the one NEAREST to t — not the deepest: the deepest is often the next word
     boundary (20261215 «έπιπλο|Και|αυτό»: dips at 28.70 and 28.94; the deeper one would keep «Και»).
     None if there is none. «…ύψος. Δηλαδή»: no sample under the voice level, but a 20 dB dip at 23.9."""

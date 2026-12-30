@@ -5,16 +5,15 @@ transcribe.py — what was said and when, in one pass.
   tools/video/transcribe.py <dir|files> --out <clip>/transcripts.json     # batch
   tools/video/transcribe.py <media> --subs-out <subs.json>                # one clip, 3-word subtitle chunks
 
-Batch output: {"<file>": {created, dur, onset, lang, model, text, words: [{w, s, e}], flags, aligned}};
+Batch output: {"<file>": {created, dur, onset, lang, model, text, words: [{w, s, e}]}};
 incremental (files already in --out are skipped unless --force), rewritten after every file.
 
   * Cohere Transcribe 2 (_cohere.py) writes the words, the hesitations («εμ») and the word times. Everything after it
     — take selection, cuts, subtitles, checks — reads this one transcript.
   * Fallback, only when Cohere can't run (no Apple GPU, not installed): tinyasr (_tinyasr.py; el en es it pt). Its times
-    are ~0.1 s off, so its entries are not `aligned` and check_cuts.py doesn't judge words by them.
+    are ~0.1 s off, so check_cuts.py doesn't judge cuts by its words.
   * Brand names it misspells: `fixes.json` of make_takes.py.
-  * text on near-silent / very short takes is flagged (flags: phrase / low-energy / too-short) and ignored by
-    select_takes.py; --subs-out drops stock phrases («υπότιτλοι …»).
+  * a file with no speech in it (Silero VAD) gets no words: on silence a speech model writes «Ευχαριστώ».
 """
 import argparse
 import sys
@@ -27,38 +26,13 @@ import json  # noqa: E402
 import os  # noqa: E402
 import re  # noqa: E402
 import subprocess  # noqa: E402
-import unicodedata  # noqa: E402
 from datetime import datetime, timezone  # noqa: E402
 
 import _audio as A  # noqa: E402
 import _text as T  # noqa: E402
 
 MEDIA_EXT = {".mov", ".mp4", ".m4a", ".wav", ".mp3", ".m4v"}
-HALLUCINATIONS = [
-    "σας ευχαριστω", "σας ευχαριστουμε", "ευχαριστω", "ευχαριστω πολυ", "υποτιτλοι authorwave",
-    "υποτιτλισμος authorwave", "thank you", "thanks for watching",
-    "thank you for watching", "subtitles by the amaraorg community",
-]
 PREFIX_RE = re.compile(r"^[A-Za-z]{1,3}\d+[a-z]?_(.+)$")
-HALLUCINATION_RE = re.compile(r"authorwave|υποτιτλ|amara\.org|subtitles by", re.I)
-
-
-def drop_hallucinations(words):
-    """Words without whisper's stock inventions: any word matching HALLUCINATION_RE (accent-free) and a
-    trailing 1–3 word phrase that is one of HALLUCINATIONS («σας ευχαριστούμε» over quiet)."""
-    words = [w for w in words if not HALLUCINATION_RE.search(norm(w["word"]))]
-    for n in (3, 2, 1):
-        if len(words) >= n and norm(" ".join(w["word"] for w in words[-n:])) in HALLUCINATIONS:
-            return words[:-n]
-    return words
-
-
-def norm(s):
-    s = unicodedata.normalize("NFD", s.lower())
-    s = "".join(c for c in s if unicodedata.category(c) != "Mn")
-    return re.sub(r"\s+", " ", re.sub(r"[^\w\s]", " ", s)).strip()
-
-
 def creation_time(path):
     try:
         out = subprocess.run(
@@ -87,20 +61,6 @@ def collect(paths):
         else:
             sys.exit(f"error: {p} not found")
     return files
-
-
-def flags_for(text, words, dur, db, lv, min_dur):
-    flags = []
-    n = norm(text)
-    if n in HALLUCINATIONS or HALLUCINATION_RE.search(text):
-        flags.append("phrase")
-    if lv.peak < -45 or lv.peak - lv.floor < 15:
-        flags.append("low-energy")
-    if dur < min_dur:
-        flags.append("too-short")
-    if not words and not text.strip():
-        flags.append("no-words")
-    return flags
 
 
 def listen(audio, lang="el"):
@@ -168,12 +128,11 @@ def main():
         onset, dur = A.speech_onset(db, lv), len(audio) / A.SR
         words, model = listen(audio, a.lang)
         text = " ".join(w["word"] for w in words)
-        flags = flags_for(text, words, dur, db, lv, 1.2)
         if a.subs_out:
-            subs = chunk([w for w in drop_hallucinations(words) if not T.is_filler(w["word"])], 3)  # hesitations: never subtitled
+            subs = chunk([w for w in words if not T.is_filler(w["word"])], 3)  # hesitations: never subtitled
             a.subs_out.parent.mkdir(parents=True, exist_ok=True)
             a.subs_out.write_text(json.dumps(subs, ensure_ascii=False, indent=2), encoding="utf-8")
-            print(f"✓ {len(subs)} chunks → {a.subs_out}" + (f"  (flags: {', '.join(flags)})" if flags else ""))
+            print(f"✓ {len(subs)} chunks → {a.subs_out}")
             for s in subs:
                 print(f"  [{s['start']:.2f}–{s['end']:.2f}] {s['text']}")
             return
@@ -185,12 +144,10 @@ def main():
             "model": model,
             "text": text,
             "words": [{"w": w["word"], "s": w["start"], "e": w["end"]} for w in words],
-            "aligned": model == "cohere",
-            "flags": flags,
         }
         a.out.parent.mkdir(parents=True, exist_ok=True)
         a.out.write_text(json.dumps(existing, ensure_ascii=False, indent=1), encoding="utf-8")
-        print(f"    {text}" + (f"   [flags: {', '.join(flags)}]" if flags else ""), file=sys.stderr)
+        print(f"    {text}", file=sys.stderr)
     print(f"✓ {len(todo)} transcribed → {a.out} ({len(existing)} total)")
 
 

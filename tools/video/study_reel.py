@@ -166,7 +166,6 @@ def main():
         import transcribe as TR
         lang = a.lang or "auto"
         words, _ = TR.listen(A.load_audio(video), lang)
-        words = TR.drop_hallucinations(words)
     lens = [s["to"] - s["from"] for s in shots]
     third = dur / 3
     study = {"source": a.reel, "post": stats(a.reel), "duration": round(dur, 1), "size": [meta["w"], meta["h"]], "fps": meta["fps"],

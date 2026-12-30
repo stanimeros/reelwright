@@ -5,7 +5,7 @@ or without talking) so the agent can see what is there and label it, without
 opening every file.
 
   tools/video/index_footage.py <dir> [--out <dir>/footage_index.json]
-      [--sheets <dir>/_index] [--frames 8] [--transcribe] [--hotwords "..."] [--force]
+      [--sheets <dir>/_index] [--frames 8] [--transcribe] [--force]
   tools/video/index_footage.py <dir> --label <file> "beach, sunset, drone"   # set labels
   tools/video/index_footage.py <dir> --label <file> ""                        # clear labels
 
@@ -203,7 +203,6 @@ def main():
     p.add_argument("--sheets", type=Path, help="default <dir>/_index")
     p.add_argument("--frames", type=int, default=8, help="evenly spaced frames per file sheet")
     p.add_argument("--transcribe", action="store_true", help="transcribe clips with speech")
-    p.add_argument("--hotwords", help="brand names for --transcribe")
     p.add_argument("--force", action="store_true", help="re-index files already in the index")
     p.add_argument("--label", nargs=2, metavar=("FILE", "LABELS"), help='set labels: FILE "a, b, c"')
     a = p.parse_args()

@@ -1,6 +1,6 @@
 """takes.js for every tool: one parser, one pause rule, one way from a composition id to its folder.
 
-The pause rule (user, 2026-12-26/27) — used by make_takes (applies it), check_flow (judges it), check_cuts (never undoes it):
+The pause rule (user, 2026-12-26/27) — used by make_takes (applies it), check_cuts (judges it, never undoes it):
   inside a take   a quiet stretch ≥ GAP is closed, KEEP s of it stay (half on each side)
   between takes   LEAD s before the first voice, TAIL s after the last one has decayed
 Don't write these numbers in another tool: import them.

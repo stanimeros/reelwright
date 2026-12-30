@@ -13,7 +13,7 @@ Inputs
   --transcripts  transcribe.py --out JSON ({file: {created, text, words, ...}})
   --script       text file with one line per take: "<CODE>  <text>", CODE like
                  H1 / P1a / C4 (letters + digit[s] + optional letter); all
-                 other lines (headings, [visual: ...] notes, combos) are ignored
+                 other lines (headings, [visual: ...] notes, combos) and a trailing «→ picture» note are ignored
   --takes        folders holding the takes (e.g. raw/ and raw/_rejected/);
                  restricts matching to those files. A file already renamed
                  "<CODE>_<name>" is matched back to its transcript "<name>".
@@ -31,11 +31,11 @@ How
     matching opening, since aborted takes are prefixes of the line)
   * takes are aligned to lines in recording order (you record the script top
     to bottom, several takes per line); --any-order drops that constraint
-  * hallucinated / empty takes (transcribe.py flags, "Σας ευχαριστώ.", <1.2 s)
+  * empty and very short takes (< 1.2 s)
     and takes that score below --min-score are junk
   * per line the latest take wins unless it scores --weak-gap (0.3) below the
     line's best take (a garbled or different line parked there), or is incomplete: trailing "..." /
-    "," (whisper's mark for trailing off), a restart word at the end
+    "," (the voice stays up: an unfinished line), a restart word at the end
     ("πάμε πάλι", "όχι", "again"), or much shorter than the script line (an aborted prefix; no-script mode: than the line's longest take)
     (an aborted prefix)
   * clipped start: with --takes the audio of every take is checked
@@ -66,8 +66,6 @@ import _audio as A  # noqa: E402
 CODE_RE = re.compile(r"^\s*([A-Za-z]{1,3}\d+[a-z]?)\s+(\S.*?)\s*$")
 PREFIX_RE = re.compile(r"^[A-Za-z]{1,3}\d+[a-z]?_(.+)$")
 MEDIA_EXT = {".mov", ".mp4", ".m4a", ".wav", ".m4v"}
-HALLUCINATIONS = {"σας ευχαριστω", "ευχαριστω", "ευχαριστω πολυ", "υποτιτλοι authorwave",
-                  "thank you", "thanks for watching", "thank you for watching"}
 RESTART_WORDS = ["παμε παλι", "απο την αρχη", "ξανα", "οχι", "σορυ", "συγγνωμη", "again", "sorry", "no"]
 
 
@@ -94,7 +92,7 @@ def parse_script(path):
     for raw in Path(path).read_text(encoding="utf-8").splitlines():
         m = CODE_RE.match(raw)
         if m and not m.group(2).startswith("["):
-            lines.append((m.group(1), m.group(2)))
+            lines.append((m.group(1), re.split(r"\s+→", m.group(2))[0]))  # «line   → what the picture shows»
     if not lines:
         sys.exit(f"error: no '<CODE>  <text>' lines found in {path}")
     return lines
@@ -130,11 +128,6 @@ def junk_reason(e, min_dur):
     t = norm(e.get("text", ""))
     if not t:
         return "empty"
-    for fl in e.get("flags", []):
-        if fl in ("phrase", "low-energy", "no-words"):
-            return f"hallucination ({fl})"
-    if t in HALLUCINATIONS or re.search(r"authorwave|υποτιτλ", t):
-        return "hallucination (phrase)"
     if e.get("dur", 99) < min_dur:
         return "too short"
     return None

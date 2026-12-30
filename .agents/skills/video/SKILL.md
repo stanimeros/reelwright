@@ -54,21 +54,21 @@ CLIENT=myclient; CLIP=20261017; C=public/$CLIENT/clips/$CLIP; SRC=src/$CLIENT/co
      `apply_takes.py $C/keep.tsv $C/raw` (rejects move to `_rejected/`, nothing is deleted). Report the mapping in a line or two.
    - *Free talk*: skip selection. Read the transcript and write keep.tsv rows `CODE<tab>take<tab>start-end`: ONE continuous
      passage per idea, starting and ending where the speaker really did, no main word repeated in neighbouring lines.
-3. **Takes + subtitles**: `make_takes.py --transcripts … --keep … --media $C/raw --media-const $CLIENT/clips/$CLIP/media --out $SRC`
-   (short takes: prep first and use `--media $C/media`). It closes every pause; you don't. Read the subs against the script,
-   put misspellings in `fixes.json`, re-run with `--fixes … --force-subs`.
-4. **Free talk**: `find_flaws.py --takes $SRC/takes.js --transcripts … --sheet <dir>`, open the sheet (throat-clears, «εεε», restarts,
-   look-downs at the script: none may play), then `make_takes.py … --flaws $C/flaws.json`. A bad picture under good sound: cover it.
-5. **Cuts**: `check_cuts.py $SRC/takes.js --fix`, then without `--fix`: exit 0 (an edge inside a word fails:
-   move it, or listen if it was on purpose). Then `check_flow.py $SRC/takes.js --transcripts … --order <codes>`: no `gap`, `end` or `air` rows.
-   Repeat both after ANY from/to/speed edit.
-6. **Media**: `prep_media.py --keep-names --only $SRC/takes.js $C/raw $C/media` (HDR → SDR, only the played ranges; `--force` after
+3. **Takes + subtitles**: `make_takes.py --transcripts … --keep … --media $C/raw --media-const $CLIENT/clips/$CLIP/media --out $SRC
+   --order <codes as played>` (short takes: prep first and use `--media $C/media`). One run closes every pause, cuts coughs, held
+   vowels and «εμ» in free talk, writes the subtitles and checks every cut: it must exit 0. Look at its `?` rows: `end` is fine only
+   when the next take goes on from there. Read the subs against the script, put misspellings in `fixes.json`, re-run with
+   `--fixes … --force-subs`. After an edit by hand: `check_cuts.py $SRC/takes.js --fix`.
+4. **Free talk**: `find_flaws.py --takes $SRC/takes.js --transcripts … --sheet <dir>`, open the sheet: no look-down at the script and
+   no restart may play. Mark what goes (`"fix": "cut"`, `"manual": true`), then `make_takes.py … --flaws $C/flaws.json`. A bad picture
+   under good sound: cover it.
+5. **Media**: `prep_media.py --keep-names --only $SRC/takes.js $C/raw $C/media` (HDR → SDR, only the played ranges; `--force` after
    the cut changes). Then `grade_footage.py` and open its sheet (cards also need its
    face positions). In a bright room it comes out too dark: keep its white balance and face, set `exposure: -0.12, shadows: 0.02`.
-7. **Composition** (§3), then `register_composition.py`.
-8. **Look**: `render_frames.py --comp <id> --out <dir> --sheet <frames…>` at frame 0, every card and every cut; open the sheet.
+6. **Composition** (§3), then `register_composition.py`.
+7. **Look**: `render_frames.py --comp <id> --out <dir> --sheet <frames…>` at frame 0, every card and every cut; open the sheet.
    `check_export.py <dir>` for text under the platforms' UI. `[TalkCards]` / `[BubbleFeed]` / `[camera]` warnings must be gone.
-9. **Preview**: `check_studio.py <id> --fix`, then tell the user which id to open. Don't render.
+8. **Preview**: `check_studio.py <id> --fix`, then tell the user which id to open. Don't render.
 
 **Script file**: one take per line, `<CODE>  <text>`; other lines (headings, `[visual: …]`) are ignored. Codes: `H` hooks, `I` intro,
 `P<n>a`/`P<n>b` problem → solution, `T` trust, `C` call to action. ~20–30 s. Record top to bottom, retakes right after each other.
@@ -110,7 +110,7 @@ scene set, timeline computed from each language's words (stanimeros 20261028).
 **Speech**
 - The pause rule is in `tools/video/_takes.py`: pauses ≥ 0.3 s are closed to 0.2 s, 0.15 s before the first word, 0.3 s after the last.
   Tools import it; never type other numbers into a reel. `check_cuts.py --fix` only moves edges that clip a word.
-- Whisper's word ends are 0.1–0.5 s early: never set an edge from them. End only where the speaker stopped; `midEnd` inside a
+- The transcript's word ends can be 0.1 s or more off: never set an edge from them. End only where the speaker stopped; `midEnd` inside a
   sentence only when the next take goes on from that second.
 - Takes come from that day's session only. Never freeze a frame, not even at the end.
 

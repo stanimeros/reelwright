@@ -4,7 +4,7 @@ make_takes.py — a reel's takes: takes.js (from/to/cuts per code) + subs/<CODE>
 
   tools/video/make_takes.py --transcripts <clip>/transcripts.json --keep <clip>/keep.tsv \
       --media <clip>/media --out <src/.../reel/<CLIP>> [--fixes fixes.json] [--flaws flaws.json] \
-      [--retime] [--force-subs]
+      [--retime] [--force-subs] [--order H1,A1,D1]
 
 keep.tsv rows: "<CODE>\t<take stem>[\t<start>-<end>]". The range is the EDITORIAL decision (pick it from the
 transcript); make_takes only snaps its edges to the sound — words never decide edges (their times are least
@@ -14,13 +14,14 @@ reliable exactly around stumbles):
   (no range: the whole take, first word's onset to last word's decay)
   pauses ≥ 0.3 s inside a new or --retime'd take are closed, 0.2 s of each stays (_takes.py, the one pause rule): clear ones as
           `cuts`, ones behind a slowly fading word as `trims`; `cuts: []` in takes.js keeps every pause
-  --flaws (find_flaws.py): fix=cut entries — at the take's start they move `from`, at its end `to`, inside a
+  coughs, held vowels and hesitations inside a range are cut too (find_flaws.sound_flaws, proven by the sound)
+  --flaws (find_flaws.py): your picks from its review list (fix=cut entries) — at the take's start they move `from`, at its end `to`, inside a
           held vowel they go to `trims` (played like cuts, never moved by check_cuts), else to `cuts`
 Subtitles are the transcript's words inside the played range. Phrase chunks of ≤ 3 words that never cross a cut; hesitations are
 never subtitled; --fixes spelling corrections applied.
 
 Re-runs keep what was hand-tuned (from/to, pos, zoom, cuts…) unless --retime; subs are rewritten when a
-take's flaw cuts change or with --force-subs. Then: tools/video/check_cuts.py <out>/takes.js --fix
+take is timed again or with --force-subs. Ends with check_cuts.py --fix on the result: exit 1 if a cut clips speech.
 
 --fixes JSON: {"wrong": "right", ...} for every take, or {"*": {...}, "<CODE>": {...}}. Keys match whole
 words (case-insensitive); a key/value with spaces merges/splits words («stanimeros .com» → «stanimeros.com»).
@@ -37,6 +38,8 @@ import re  # noqa: E402
 import subprocess  # noqa: E402
 
 import _audio as A  # noqa: E402
+import check_cuts as CC  # noqa: E402
+import find_flaws as FF  # noqa: E402
 import _takes as TK  # noqa: E402
 import _text as T  # noqa: E402
 
@@ -200,6 +203,7 @@ def main():
     p.add_argument("--lang", default="el")
     p.add_argument("--retime", action="store_true", help="recompute from/to of existing entries too")
     p.add_argument("--force-subs", action="store_true", help="overwrite existing subs/<CODE>.json")
+    p.add_argument("--order", help="take codes as played, comma-separated, for the check at the end (default: keep.tsv order)")
     p.add_argument("--flaws", type=Path, help="flaws.json from find_flaws.py: apply its fix=cut entries")
     a = p.parse_args()
     _heavy.heavy()  # one heavy job at a time on this machine
@@ -236,7 +240,7 @@ def main():
     subs_dir = a.out / "subs"
     subs_dir.mkdir(parents=True, exist_ok=True)
 
-    lines, errors, rates = [], 0, set()
+    lines, errors, rates, audio_cache = [], 0, set(), {}
     for code, stem, rng in keep:
         e = by_stem.get(stem)
         media = find_media(a.media, code, stem)
@@ -246,29 +250,21 @@ def main():
             print(f"  ✗ {code}: {'no transcript' if e is None else 'no media file'} for {stem}", file=sys.stderr)
             errors += 1
             continue
-        if e.get("pass") == "fast":
-            print(f"  ✗ {code}: {stem} has an old text-only transcript — run transcribe.py on it again", file=sys.stderr)
+        if not e["words"]:
+            print(f"  ✗ {code}: no words in the transcript of {stem} (run transcribe.py on it again?)", file=sys.stderr)
             errors += 1
             continue
         db = A.file_envelope(media)
         lv = A.Levels(db)
         all_words = [{"word": w["w"], "start": w["s"], "end": w["e"]} for w in e["words"]]
         if rng:
-            # a word belongs to the range by its MIDDLE: aligned times shift ±0.1 s against the times the range
-            # was picked from (20261215 P1 lost «Ουσιαστικά» aligned at 7.13 for a range starting at 7.2)
             words = strip_fillers([w for w in all_words if rng[0] <= (w["start"] + w["end"]) / 2 <= rng[1]])
             if not words:
                 print(f"  ✗ {code}: no words of {stem} inside {rng[0]}-{rng[1]}", file=sys.stderr)
                 errors += 1
                 continue
-            onset = None
         else:
             words = strip_fillers(all_words)
-            lead_in = [w["end"] for w in all_words if words and w["end"] <= words[0]["start"]]  # stripped «εεε»
-            onset = (A.speech_onset(db, lv, t_from=max(lead_in[-1], words[0]["start"] - 0.4), t_to=words[0]["end"])
-                     if lead_in else A.speech_onset(db, lv))
-        if words and onset is not None and words[0]["start"] < onset - 0.05:
-            words[0]["start"] = round(min(onset, words[0]["end"] - 0.05), 2)
         fx = (dict(fixes_all.get("*", {}), **fixes_all.get(code, {})) if per_take else fixes_all)
         words = apply_fixes(words, fx)
         if a.lang == "el":
@@ -290,7 +286,8 @@ def main():
                     if on:
                         rest = rest.rstrip() + f", {flag}: true "
             else:  # a whole take: its first word's onset to its last word's decay
-                start = onset if onset is not None else (words[0]["start"] if words else 0.0)
+                start = words[0]["start"] if words else 0.0
+                start = A.speech_onset(db, lv, t_from=max(0.0, start - 0.4), t_to=words[0]["end"] if words else None) or start
                 frm = A.cut_before(db, lv, start, TK.LEAD)
                 to = A.cut_after(db, lv, A.utterance_end(db, words[-1]["end"] if words else start, lv), TK.TAIL)
         extras = re.sub(r'\s*,?\s*subs:\s*"[^"]*"', "", rest).strip().strip(",").strip()
@@ -314,6 +311,13 @@ def main():
                 for s_, e_ in skipped:
                     print(f"  ? {code}: {s_}-{e_} is quiet but the transcript has a word there: listen", file=sys.stderr)
         mine = [f for f in flaws if f.get("code") == code and f.get("fix") == "cut" and f.get("cut")]
+        if how != "kept" and rng:  # free talk: coughs, held vowels and «εμ» are cut here, by the sound
+            if media not in audio_cache:
+                au = A.load_audio(media)
+                audio_cache[media] = au, A.flatness(au)
+            gone = TK.pairs(extras)
+            mine += [f for f in FF.sound_flaws({"from": frm, "to": to}, audio_cache[media][0], db, lv, audio_cache[media][1], e["words"])
+                     if not any(x <= f["start"] and f["end"] <= y for x, y in gone)]
         flaw_cuts = [f["cut"] for f in mine if not f.get("inside")]
         n_applied = 0
         if flaw_cuts:
@@ -336,7 +340,7 @@ def main():
         lines.append(f"  {key}: {obj}, // {text}")
 
         sp = subs_dir / f"{code}.json"
-        if a.force_subs or not sp.exists() or (flaw_cuts and n_applied):
+        if a.force_subs or how != "kept" or not sp.exists():
             sw = apply_fixes([{"word": w["w"], "start": w["s"], "end": w["e"]} for w in e["words"]
                               if frm - 0.15 <= (w["s"] + w["e"]) / 2 <= to + 0.1], fx)
             if a.lang == "el":
@@ -371,7 +375,8 @@ export const TAKES = {{
     idx += "\nexport const SUBS = { " + ", ".join(ids) + " };\n"
     (subs_dir / "index.js").write_text(idx, encoding="utf-8")
     print(f"✓ {len(lines)} take(s) → {takes_js}, {subs_dir}/")
-    if errors:
+    ok = CC.run([takes_js.resolve()], fix=True, order=a.order, media=a.media.resolve(), transcripts=a.transcripts.resolve())
+    if errors or not ok:
         sys.exit(1)
 
 

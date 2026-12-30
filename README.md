@@ -20,8 +20,8 @@ You film. The agent edits. You preview in Remotion Studio and say "render it".
 - **Tools, not a pipeline.** ~30 small CLI tools (`see / listen / map / cut / prepare / assemble /
   finish`), each with `--help`. The agent composes what the reel needs: a talking clip,
   a scripted multi-take reel, a vlog, a pure motion-graphics promo or a music montage.
-- **Cuts that never clip a word.** Cut points come from the measured voice envelope, not Whisper
-  timestamps (which end 0.1–0.5 s early). `check_cuts.py` simulates the composition's frame
+- **Cuts that never clip a word.** Cut points come from the measured voice envelope, not from the
+  transcript's timestamps. `check_cuts.py` simulates the composition's frame
   rounding and refuses any boundary closer than 60 ms to speech.
 - **Remotion, not ffmpeg filters.** Everything visual is a React component you can preview,
   tweak and re-time in Studio: subtitles, `SplitText` letter animations, face-centered zooms,

@@ -1,25 +1,23 @@
 #!/usr/bin/env python3
 """
-find_flaws.py — the bad moments inside a reel's talking takes, found from the SOUND (and the picture), as a list
-make_takes.py --flaws applies and a sheet to look at.
+find_flaws.py — what is left to LOOK at in a reel's talking takes, as a list and a sheet.
 
   tools/video/find_flaws.py --takes <src/.../takes.js> --transcripts <clip>/transcripts.json [--sheet <dir>]
   → <clip>/flaws.json  [{code, src, start, end, kind, fix, why, cut?, inside?}]
 
-fix "cut"    — proven by the sound, applied by make_takes.py --flaws:
-  noise   a stretch (0.15–1.5 s) that is mostly noise, not voice: median spectral flatness of its loud frames
-          ≥ 0.30 (speech ≤ 0.27) — throat-clear, cough, breath, bump. Whisper hides these («Εμ», a stretched
-          next word). Cut whole, with up to 0.2 s of air kept on each side (never into a neighbour).
-  held    one sound held steady ≥ 0.3 s — «εεε», «ααα», «εμμ», a drawn-out word end («καιιι», «τααα»): the
-          spectrum barely changes over 100 ms (speech changes every ~0.1 s; _audio.held_runs). On its own →
-          cut whole; at the take's start → `from` moves past it; at a word's end → trimmed to a natural 0.15 s
-          vowel (written to `trims`, the kit fades 2 frames at the cut).
-fix "review" — worth a look on the sheet, never applied automatically (words are not proof: whisper's text and
-times drift exactly around hesitations — an automatic word-based «εεε» cut once ate «είναι»):
-  hesitation  whisper wrote «εεε» where the sound shows no held stretch (e.g. a quiet «ε»)
+fix "cut"    — proven by the sound. make_takes.py already cuts these in free-talk takes; here they show up only for
+               takes timed another way (whole takes of a script), `make_takes.py --flaws` applies them:
+  noise       a stretch (0.15–1.5 s) that is mostly noise, not voice: median spectral flatness of its loud frames
+              ≥ 0.30 (speech ≤ 0.27) — throat-clear, cough, breath, bump. Cut whole, with up to 0.1 s of air kept on
+              each side (never into a neighbour).
+  held        one sound held steady ≥ 0.3 s — «ααα», a drawn-out word end («καιιι», «τααα»): the spectrum barely
+              changes over 100 ms (speech changes every ~0.1 s; _audio.held_runs). On its own → cut whole; at the
+              take's start → `from` moves past it; at a word's end → trimmed to a natural 0.15 s vowel (written to
+              `trims`, the kit fades 2 frames at the cut).
+  hesitation  an «εμ» the transcript wrote out: cut with the quiet around it, or from dip to dip when it touches a word
+fix "review" — needs your judgement, never applied automatically:
   restart     the same ≥ 2 words said again within 8 s (the user's rule: the last complete take wins)
   opener      a take that starts with «λοιπόν / οπότε / ουσιαστικά / δηλαδή»
-  hidden      voice with no aligned word on it (words whisper missed?)
   no-face / blur / jolt   picture: face out of frame ≥ 0.6 s, focus hunt, a bump
   eyes-off    a glance at the script WITHOUT a head tilt: the eye area differs from the take's usual (lens) look —
           kit-free, per take (eyes_off). Usually in the air at an edge → trim; mid-speech → another pass.
@@ -77,8 +75,8 @@ def regions(db, lv):
     return out
 
 
-def sound_flaws(take, audio, db, lv, flat):
-    """noise + held: the automatic cuts (see the module doc)."""
+def sound_flaws(take, audio, db, lv, flat, words):
+    """noise + held + hesitation: the automatic cuts (see the module doc)."""
     frm, to = take["from"], take["to"]
     regs = regions(db, lv)
     out = []
@@ -101,7 +99,8 @@ def sound_flaws(take, audio, db, lv, flat):
             noise.append((rs, re_))
             out.append({"kind": "noise", "fix": "cut", "start": round(rs, 2), "end": round(re_, 2), "cut": [round(x, 2) for x in whole(k)],
                         "why": f"noise {re_ - rs:.1f} s (throat / cough / breath, flatness {float(np.median(flat[loud])):.2f})"})
-    runs = [r for r in A.held_runs(audio, db, lv, frm, to) if not any(n0 < r[1] and n1 > r[0] for n0, n1 in noise)]
+    # longer than 1 s = a hum in the room (a drone, a fan), not a voice
+    runs = [r for r in A.held_runs(audio, db, lv, frm, to) if r[1] - r[0] <= 1.0 and not any(n0 < r[1] and n1 > r[0] for n0, n1 in noise)]
     whole_done = set()
     for hs, he in runs:
         k = next((i for i, r in enumerate(regs) if r[0] - 0.05 <= hs and he <= r[1] + 0.05), None)
@@ -109,7 +108,7 @@ def sound_flaws(take, audio, db, lv, flat):
         # splits one «εεε» in two, 20261215 S1)
         held_in = sum(min(e_, regs[k][1]) - max(s_, regs[k][0]) for s_, e_ in runs
                       if k is not None and s_ < regs[k][1] and e_ > regs[k][0]) if k is not None else 0
-        if k in whole_done:
+        if k in whole_done or sum(min(w["e"], he) - max(w["s"], hs) > 0.05 for w in words) > 1:  # two words in it: fast talk, not a held sound
             continue
         f = {"kind": "held", "fix": "cut", "start": hs, "end": he, "why": f"held sound {he - hs:.1f} s («εεε» / drawn vowel)"}
         if k is not None and held_in >= 0.7 * (regs[k][1] - regs[k][0]):
@@ -121,10 +120,22 @@ def sound_flaws(take, audio, db, lv, flat):
         else:                                                                     # a word's drawn-out end
             f["cut"], f["inside"] = [round(hs + HOLD_KEEP, 2), he], True
         out.append(f)
-    return out, noise
+    for w in words:
+        if not T.is_filler(w["w"]) or w["s"] < frm or w["e"] > to or any(f["cut"][0] < w["e"] and f["cut"][1] > w["s"] for f in out):
+            continue
+        k = max(range(len(regs)), key=lambda i: min(regs[i][1], w["e"]) - max(regs[i][0], w["s"]), default=None)
+        if k is not None and regs[k][1] - regs[k][0] <= w["e"] - w["s"] + 0.35:   # on its own, quiet around it
+            c = whole(k)
+        else:                                                                     # it touches a word: dip to dip
+            c = (A.word_dip(db, w["s"]) or w["s"], A.word_dip(db, w["e"]) or w["e"])
+        if c[1] - c[0] >= 0.05:
+            out.append({"kind": "hesitation", "fix": "cut", "start": w["s"], "end": w["e"], "cut": [round(x, 2) for x in c], "why": f"«{w['w']}»"})
+    # never a cut that takes a word out (a trimmed vowel keeps its word)
+    mids = [(w["s"] + w["e"]) / 2 for w in words if not T.is_filler(w["w"])]
+    return [f for f in out if f.get("inside") or not any(f["cut"][0] < m < f["cut"][1] for m in mids)]
 
 
-def word_notes(take, words, db, lv, covered):
+def word_notes(take, words):
     """review notes from the words (never applied automatically)."""
     frm, to = take["from"], take["to"]
     ws = [w for w in words if w["e"] > frm + 0.05 and w["s"] < to]
@@ -132,9 +143,6 @@ def word_notes(take, words, db, lv, covered):
 
     def note(kind, why, s, e):
         out.append({"kind": kind, "fix": "review", "why": why, "start": round(s, 2), "end": round(e, 2)})
-    for w in ws:
-        if T.is_filler(w["w"]) and not any(c0 - 0.3 < w["e"] and c1 + 0.3 > w["s"] for c0, c1 in covered):
-            note("hesitation", f"«{w['w']}» — no held sound there (a quiet «ε»?)", w["s"], w["e"])
     toks = [(k, T.norm(w["w"])) for k, w in enumerate(ws) if not T.is_filler(w["w"])]
     done = -1
     for a in range(len(toks)):
@@ -149,11 +157,6 @@ def word_notes(take, words, db, lv, covered):
     first = next((w for w in ws if not T.is_filler(w["w"]) and w["s"] >= frm - 0.05), None)
     if first and T.norm(first["w"]) in T.SOFT_FILLERS:
         note("opener", f"take opens with «{first['w']}»", first["s"], first["e"])
-    if words:                                                          # voice with no word on it
-        for rs, re_ in regions(db, lv):
-            if re_ - rs >= 0.25 and frm < rs and re_ < to and not any(w["s"] - 0.15 < re_ and w["e"] + 0.25 > rs for w in ws) \
-                    and not any(c0 < re_ and c1 > rs for c0, c1 in covered):
-                note("hidden", f"{re_ - rs:.1f} s of voice with no word (missed words?)", rs, re_)
     return out
 
 
@@ -356,9 +359,8 @@ def main():
     flaws = []
     for t in takes:
         au, db, lv, flat = env(t["media"])
-        found, noise = sound_flaws(t, au, db, lv, flat)
-        covered = [tuple(f["cut"]) for f in found] + noise + t["cuts"]
-        found += word_notes(t, words_for(transcripts, t["media"]), db, lv, covered)
+        words = words_for(transcripts, t["media"])
+        found = sound_flaws(t, au, db, lv, flat, words) + word_notes(t, words)
         found += visual_flaws(t)
         found += eyes_off(t)
         t["_found"] = found

@@ -32,7 +32,7 @@ alone don't show a blink, a bad frame or text off-screen.
 
 | tool | does | use |
 |---|---|---|
-| `transcribe.py` | what was said and when, one pass: Cohere Transcribe 2 (`_cohere.py`, 2.6 GB, Apple GPU, ~6–10 s per minute of footage, 14 languages) writes the words, the hesitations («εμ») and the word times that selection, cuts and subtitles all use; tinyasr (`_tinyasr.py`, 34 MB, CPU via Node) only when Cohere can't run. Flags text on near-silent takes | `<dir\|files> --out transcripts.json [--lang el]` (batch, resumable) · `<media> --subs-out subs.json` (3-word chunks) |
+| `transcribe.py` | what was said and when, one pass: Cohere Transcribe 2 (`_cohere.py`, 2.6 GB, Apple GPU, ~6–10 s per minute of footage, 14 languages) writes the words, the hesitations («εμ») and the word times that selection, cuts and subtitles all use; tinyasr (`_tinyasr.py`, 34 MB, CPU via Node) only when Cohere can't run. A file with no speech gets no words | `<dir\|files> --out transcripts.json [--lang el]` (batch, resumable) · `<media> --subs-out subs.json` (3-word chunks) |
 | `find_pauses.py` | padded dead-air ranges between words (safe jump cuts) | `<media> [--min 0.6] [--pad 0.08] [--json]` |
 | `music_beats.py` | tempo, beat grid, bars, energy sections, drops, loudest 15 s — for cutting/animating on the music | `<audio> [--from --to] [--fps 30] [--json] [--plot]` |
 
@@ -47,10 +47,9 @@ alone don't show a blink, a bad frame or text off-screen.
 
 | tool | does | use |
 |---|---|---|
-| `make_takes.py` | `takes.js` (audio-measured `from`/`to` per code) + `subs/<CODE>.json` + `subs/index.js`; a keep.tsv row may carry a `<start>-<end>` range to take one line out of a continuous voice-over read; pauses inside a take are closed by the one pause rule (`_takes.py`) as `cuts` / `trims` (`buildTimeline` plays the parts back to back); `--flaws` applies find_flaws.py's cuts (held-vowel trims go to `trims: [[a, b]]`) and rewrites those subs; subtitles are the transcript's words inside the played range, chunked as phrases; hesitations («εεε») never open/close a take nor show in subtitles | `--transcripts --keep --media --out <src comp dir> [--fixes fixes.json] [--flaws flaws.json] [--retime] [--force-subs]` |
-| `find_flaws.py` | bad moments inside the kept takes: look-downs (eyes off the lens reading the script — head tilt: face box lower and smaller than the reel's usual eye-line; eyes-only glance: the eye area differs from the take's usual lens look; suggested `cut`), hesitations, restarts (first attempt cut, last kept), held sounds («εεε», «ααα», drawn vowels — from the sound, `_audio.held_runs`), noise (throat-clears), untranscribed sounds → `fix: cut`; `"manual": true` entries survive a re-scan; drawn-out words, low-confidence words, face out of frame, blur, jolts → `fix: review`; sheet = frames + voice envelope per flaw | `--takes takes.js --transcripts transcripts.json [--out flaws.json] [--sheet dir] [--pad 0.2]` · `<media> --transcripts … [--from --to]` |
-| `check_cuts.py` | verify every cut against the real voice (starts, ends, pause cuts in takes.js, frame rounding + speed); `--fix` moves bad ones; a take that starts on sound at 0 s can't be fixed — it says so (listen, drop it if the word is cut); `midEnd: true` on a take = deliberate cut inside a sentence (reported, not fixed); a pause cut ending inside speech is an error; it never reopens a closed pause; with a transcript, an edge inside a word fails; `trims` (cuts inside a held vowel) are reported, never moved | `<takes.js\|ReelVideo*.jsx> [--fix] [--all]` — run after ANY cut edit, must exit 0 |
-| `check_flow.py <takes.js> --transcripts … [--order CODES]` | does the talk still flow: takes that stop inside a phrase, no air after the last word, pauses left open, trims that drop words. Reports only |
+| `make_takes.py` | `takes.js` (audio-measured `from`/`to` per code) + `subs/<CODE>.json` + `subs/index.js`; a keep.tsv row may carry a `<start>-<end>` range to take one line out of a continuous voice-over read; pauses inside a take are closed by the one pause rule (`_takes.py`) as `cuts` / `trims` (`buildTimeline` plays the parts back to back); in free-talk ranges coughs, held vowels (`trims: [[a, b]]`) and written-out hesitations are cut by the sound, never a word; `--flaws` adds your picks from find_flaws.py; ends with `check_cuts.py --fix` on the result; subtitles are the transcript's words inside the played range, chunked as phrases; hesitations («εεε») never open/close a take nor show in subtitles | `--transcripts --keep --media --out <src comp dir> [--fixes fixes.json] [--flaws flaws.json] [--retime] [--force-subs] [--order CODES]` |
+| `find_flaws.py` | what is left to look at in the kept takes: look-downs (eyes off the lens reading the script: head tilt or eyes only), restarts, filler openers, face out of frame, blur, jolts; with a sheet. Coughs, held vowels and «εμ» are already cut by make_takes.py in free talk | `--takes <takes.js> --transcripts … [--sheet <dir>]` → `flaws.json` for `make_takes.py --flaws` |
+| `check_cuts.py` | every cut against the real voice as it will play (frame rounding + speed) and against the word times: an edge that clips a sound or splits a word fails; `--fix` moves the ones that clip and checks again, never reopens a closed pause; `midEnd` / `midStart: true` = deliberate, only the words are checked. Also prints what sounds wrong without clipping: `end` (the voice goes on), `air`, `gap`, `jump` (dropped words). Prints problems only | `<takes.js\|ReelVideo*.jsx> [--fix] [--all] [--order CODES]` — make_takes.py runs it; run it again after ANY cut edit by hand, must exit 0 |
 
 ## Prepare media
 
@@ -123,7 +122,7 @@ frame grab, scene changes, motion, labeled grids with Greek text) · `_ocr.py`
 
 ## Cut safety (why check_cuts exists)
 
-Whisper word ends land 0.1-0.5 s before the voice stops, and threshold-based
+A model's word ends can land 0.1 s or more off where the voice stops (11 of 34 takes), and threshold-based
 "silence" starts while the last syllable is still decaying. All cut decisions
 use `_audio.py`: speech end = level back within 12 dB of the noise floor
 (not "10 dB below the last word"), onsets include soft σ/φ/θ, the
