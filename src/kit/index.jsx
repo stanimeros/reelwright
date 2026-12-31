@@ -19,6 +19,7 @@
 //   track      TrackShot / trackAt                    — zoom that follows a small object (path from tools/video/track_object.py)
 //   device     Phone / ScrollPage / scrollAt / phoneScreenW — phone mockup + full-page screenshot scrolled with brake stops (website reels); StoreBadge — App Store / Google Play button for app CTAs
 //   imageboard makeImageBoard                        — a picture per line (photo / muted clip / JSX), cut in on its word, slow push-in; the board of a "pictures on top, face below" reel
+//   clipcloud  ClipCloud / useCloudCamera / cloudStageScale — year recap: a small scene in the dark, a cloud of clips flying past the camera, the scene left alone full frame (clips: tools/video/make_tiles.py)
 //   fx         TalkCamera / FxOverlays / FootageFxContext — face zooms on words, jump-cut punch, @remotion/effects WebGL looks (leak, zoom blur, chroma, shine, glow, glitch)
 // Client look (fonts, logo, colors) stays in src/<client>/widgets/.
 export * from "./timeline";
@@ -41,3 +42,4 @@ export * from "./device";
 export * from "./backdrop";
 export * from "./track";
 export * from "./imageboard";
+export * from "./clipcloud";

@@ -35,6 +35,7 @@ code that applies them, taste in §4. If two notes disagree, the user's latest i
 | Trip/day footage + some talk | **Vlog** (§3) |
 | Text/UI only, or a voice-over | **Pure JSX** (§3) |
 | Footage + a song | **Montage** on the beat (§3) |
+| "The year / everything so far" + one quiet shot | **Look-back cloud**: kit `ClipCloud` (§3) |
 | "Like this reel" / a link that worked | `study_reel.py <link> --out <scratch>`, open its sheet, name the format above that fits, copy lengths, order and text placement (never clips or wording) |
 
 Start from the format's kit piece, not from a copy of an old reel and not from a blank file. A named reference reel is
@@ -104,6 +105,10 @@ not a phone scrolling up and down. Shot ideas: `.agents/skills/video-shotcraft/r
 scene set, timeline computed from each language's words (stanimeros 20261028).
 
 **Montage**: `music_beats.py <song> --fps N --json` → shots N beats long, first hard cut on a drop, `beatPulse` for hits, kit `Music`.
+
+**Look-back cloud**: `ClipCloud` (`src/kit/clipcloud.jsx`): a locked-off night shot small in the dark, ~40 clips hanging in 3D space, the camera
+flying through them, the shot left alone. Clips: `ig_publish.py download` for the account's own posts → `tiles.tsv` → `make_tiles.py`. Spread the tiles' `z`
+(0.35–1.5: foreground, middle, far); one distance looks like a flat collage being zoomed. No voice; the user adds music in the app. Reference stanimeros 20261231.
 
 ## 4. Rules
 

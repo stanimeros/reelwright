@@ -169,13 +169,20 @@ def black(folder):
     return out
 
 
+def small(f):
+    """already as light as a light copy (make_tiles.py clips): up to 540 px on the short side"""
+    r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(f)], capture_output=True, text=True).stdout
+    n = [int(x) for x in re.findall(r"\d+", r)[:2]]
+    return len(n) == 2 and min(n) <= 540
+
+
 def used(folder):
     """prepped footage named in the reel's own files (takes.js, compositions, visuals)"""
     text = "\n".join(f.read_text() for f in folder.glob("*.js*"))
     base = TK.media_dir(text)
     found = {f for f in base.rglob("*") if f.suffix.lower() in make_proxies.VIDEO and "_preview" not in f.parts and f.stem in text} if base and base.exists() else set()
     found |= {ROOT / "public" / m for m in re.findall(r'"([\w./-]+/media/[\w./-]+\.(?:mov|mp4))"', text)}
-    return sorted(f for f in found if f.exists() and f.stat().st_size > 1_500_000)
+    return sorted(f for f in found if f.exists() and f.stat().st_size > 1_500_000 and not small(f))
 
 
 def report(pw, a, comp):
@@ -192,7 +199,7 @@ def report(pw, a, comp):
     lines += [f"stall   {ms} ms at {at} s" for at, ms in stalls]
     if rate and rate < 0.85 * min(fps, 60):
         lines.append(f"fps     {rate:.0f} of {fps:.0f} frames per second shown")
-    heavy = [f for f in originals if f.stat().st_size > 1_500_000]
+    heavy = [f for f in originals if f.stat().st_size > 1_500_000 and (weak[f] or not small(f))]
     lines += [f"heavy   {f.relative_to(ROOT / 'public')}: no light copy{''.join(', ' + w for w in weak[f])}" for f in heavy]
     for code, f, x, y in (black(folder) if takes else []):
         lines.append(f"black   {code} at {x:.2f}-{y:.2f} s of {f.name} → prep_media.py --keep-names --force --only <takes.js> <raw> <media>")

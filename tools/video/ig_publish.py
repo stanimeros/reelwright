@@ -39,6 +39,10 @@ catalog, trial reels, captions, stats. Nothing goes live without --yes.
       reels published with this tool (out/social/published.json)
   tools/video/ig_publish.py [--ig <account>] top [--last 50] [--sort views|saved|shares|…]
       the account's own reels ranked, also the ones posted by hand in the app
+  tools/video/ig_publish.py [--ig <account>] download --out <dir> [--since 2026-01-01] [--until …] [--list]
+      the account's own posts as files (reels, videos, photos, every carousel page; not stories), named
+      <date>_<shortcode>[_n].mp4|jpg, + posts.json (caption, link, type). Only missing files are fetched; --list only
+      prints what is there. A post whose file Instagram doesn't hand out (licensed music in it) is reported, not fetched
 
 Default music: --audio-id default = $IG_DEFAULT_AUDIO_ID (repo .env), at
 --audio-volume 8 (also the ceiling: IG_MAX_AUDIO_VOLUME, default 8) — an instrumental Instagram track that only fills the
@@ -70,12 +74,14 @@ import argparse
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -445,6 +451,63 @@ def cmd_top(a, token):
         print(f"no stats: {f}")
 
 
+def cmd_download(a, token):
+    uid, uname = ig_user(token, a.ig)
+    kid = "id,media_type,media_url"
+    posts, after = [], None
+    while True:
+        q = {"fields": f"{kid},media_product_type,timestamp,permalink,caption,children{{{kid}}}", "limit": 50}
+        if after:
+            q["after"] = after
+        page = call("GET", f"{uid}/media", token, q)
+        data = page.get("data", [])
+        posts += [m for m in data if a.since <= m["timestamp"][:10] <= a.until]
+        after = page.get("paging", {}).get("cursors", {}).get("after") if page.get("paging", {}).get("next") else None
+        if not after or not data:
+            break
+    posts.sort(key=lambda m: m["timestamp"])
+    jobs, missing, rec = [], [], []
+    for m in posts:
+        name = f"{m['timestamp'][:10]}_{m['permalink'].rstrip('/').split('/')[-1]}"
+        kids = m.get("children", {}).get("data") or [m]
+        files = []
+        for i, k in enumerate(kids, 1):
+            f = name + (f"_{i}" if len(kids) > 1 else "") + (".mp4" if k.get("media_type") == "VIDEO" else ".jpg")
+            if k.get("media_url"):
+                jobs.append((k["media_url"], a.out / f))
+                files.append(f)
+            else:
+                missing.append(f"{f}  {m['permalink']}")
+        rec.append({"files": files, "type": m.get("media_product_type"), "time": m["timestamp"], "link": m["permalink"], "caption": m.get("caption", "")})
+        if a.list:
+            print(f"{m['timestamp'][:10]}  {m.get('media_product_type', ''):<6}{len(kids):>3}  {' '.join((m.get('caption') or '').split())[:80]}  {m['permalink']}")
+    got = 0
+    if not a.list:
+        a.out.mkdir(parents=True, exist_ok=True)
+
+        def fetch(job):
+            url, f = job
+            if f.exists():
+                return 0
+            tmp = f.with_suffix(".part")
+            try:
+                with urllib.request.urlopen(url, timeout=120) as r, tmp.open("wb") as o:
+                    shutil.copyfileobj(r, o)
+            except OSError as e:
+                tmp.unlink(missing_ok=True)
+                missing.append(f"{f.name}  {e}")
+                return 0
+            tmp.replace(f)
+            return 1
+
+        with ThreadPoolExecutor(6) as ex:
+            got = sum(ex.map(fetch, jobs))
+        (a.out / "posts.json").write_text(json.dumps(rec, ensure_ascii=False, indent=1), encoding="utf-8")
+    for x in missing:
+        print(f"no file: {x}")
+    print(f"✓ @{uname or uid}: {len(posts)} posts, {len(jobs)} files" + ("" if a.list else f", {got} new → {a.out}"))
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--ig", help="Instagram username or id (default IG_USER_ID / the only one the token sees)")
@@ -479,9 +542,14 @@ def main():
     s = sub.add_parser("top")
     s.add_argument("--last", type=int, default=50, help="how many of the newest reels to look at")
     s.add_argument("--sort", default="views", choices=STAT_METRICS.split(","))
+    s = sub.add_parser("download")
+    s.add_argument("--out", type=Path, required=True)
+    s.add_argument("--since", default="0000")
+    s.add_argument("--until", default="9999")
+    s.add_argument("--list", action="store_true", help="only print the posts")
     a = p.parse_args()
     token = load_env()
-    {"whoami": cmd_whoami, "audio": cmd_audio, "preview": cmd_preview, "publish": cmd_publish, "stats": cmd_stats, "top": cmd_top}[a.cmd](a, token)
+    {"whoami": cmd_whoami, "audio": cmd_audio, "preview": cmd_preview, "publish": cmd_publish, "stats": cmd_stats, "top": cmd_top, "download": cmd_download}[a.cmd](a, token)
 
 
 if __name__ == "__main__":
